@@ -98,6 +98,33 @@ function preferredMorae(token: JapaneseReadingToken): string[] {
 	return [];
 }
 
+function findCompoundBoundary(
+	surface: string,
+	offset: number,
+	morae: readonly string[],
+	lookupReading: (surface: string) => string | undefined,
+): number | undefined {
+	const prefix = normalizeKana(lookupReading(surface.slice(0, offset)) ?? "");
+	const suffix = normalizeKana(lookupReading(surface.slice(offset)) ?? "");
+	const left = prefix ? splitMorae(prefix) : [];
+	const right = suffix ? splitMorae(suffix) : [];
+	const leftMatches =
+		left.length > 0 &&
+		left.length < morae.length &&
+		left.every((mora, index) => mora === morae[index]);
+	const rightBoundary = morae.length - right.length;
+	const rightMatches =
+		right.length > 0 &&
+		rightBoundary > 0 &&
+		right.every((mora, index) => mora === morae[rightBoundary + index]);
+
+	// The isolated readings can locate a cut but may never replace the
+	// contextual reading, or disagree about where to split it.
+	if (leftMatches && rightMatches && left.length !== rightBoundary) return;
+	if (leftMatches) return left.length;
+	if (rightMatches) return rightBoundary;
+}
+
 function buildSurfaceUnits(
 	surface: string,
 	absoluteStart: number,
@@ -215,6 +242,7 @@ function distributeReading(
 function tokenAssignments(
 	units: readonly SurfaceUnit[],
 	morae: readonly string[],
+	findBoundary: (unit: SurfaceUnit) => number | undefined,
 ): Array<number[]> {
 	const oralUnits: SurfaceUnit[] = [];
 	const oralIndices: number[] = [];
@@ -230,22 +258,58 @@ function tokenAssignments(
 	);
 	if (!oralUnits.length || !morae.length) return assignments;
 
-	const anchors = findKanaAnchors(oralUnits, morae);
-	const hasAnchor = anchors.some((value) => value !== undefined);
-	if (!hasAnchor) {
-		distributeReading(oralIndices, 0, morae.length, assignments);
-		return assignments;
-	}
+	const distributeGap = (
+		firstUnit: number,
+		lastUnit: number,
+		firstMora: number,
+		lastMora: number,
+	) => {
+		if (lastMora - firstMora > lastUnit - firstUnit) {
+			for (let index = firstUnit + 1; index < lastUnit; index++) {
+				const unit = oralUnits[index];
+				const previous = oralUnits[index - 1];
+				if (
+					unit.kind !== "han" ||
+					previous.kind !== "han" ||
+					previous.end !== unit.start
+				) {
+					continue;
+				}
+				const cut = findBoundary(unit);
+				if (
+					cut === undefined ||
+					cut - firstMora < index - firstUnit ||
+					lastMora - cut < lastUnit - index
+				) {
+					continue;
+				}
+				distributeReading(
+					oralIndices.slice(firstUnit, index),
+					firstMora,
+					cut,
+					assignments,
+				);
+				firstUnit = index;
+				firstMora = cut;
+			}
+		}
+		distributeReading(
+			oralIndices.slice(firstUnit, lastUnit),
+			firstMora,
+			lastMora,
+			assignments,
+		);
+	};
 
+	const anchors = findKanaAnchors(oralUnits, morae);
 	let unitCursor = 0;
 	let readingCursor = 0;
 	let lastAnchor = -1;
 	for (let index = 0; index < anchors.length; index++) {
 		const anchor = anchors[index];
 		if (anchor === undefined) continue;
-		const gapUnits = oralIndices.slice(unitCursor, index);
-		if (gapUnits.length) {
-			distributeReading(gapUnits, readingCursor, anchor, assignments);
+		if (unitCursor < index) {
+			distributeGap(unitCursor, index, readingCursor, anchor);
 		} else if (anchor > readingCursor) {
 			for (let reading = readingCursor; reading < anchor; reading++)
 				assignments[oralIndices[index]].push(reading);
@@ -256,9 +320,8 @@ function tokenAssignments(
 		lastAnchor = index;
 	}
 
-	const tailUnits = oralIndices.slice(unitCursor);
-	if (tailUnits.length) {
-		distributeReading(tailUnits, readingCursor, morae.length, assignments);
+	if (unitCursor < oralIndices.length) {
+		distributeGap(unitCursor, oralIndices.length, readingCursor, morae.length);
 	} else if (readingCursor < morae.length) {
 		const target =
 			lastAnchor >= 0 ? oralIndices[lastAnchor] : oralIndices.at(-1);
@@ -360,12 +423,13 @@ function cellIndexAt(ranges: readonly CellRange[], offset: number): number {
  * input. Token offsets are UTF-16 offsets into `words.map((word) => word.word).join("")`.
  *
  * Exact kana anchors keep okurigana in place. A reading that covers multiple
- * kanji cells is split at mora boundaries; the dictionary does not expose
- * per-kanji readings, so that split is deterministic rather than lexical.
+ * kanji cells is split using matching dictionary fragments where available.
+ * Ambiguous cuts fall back to a deterministic split at mora boundaries.
  */
 export function alignJapaneseReadings(
 	words: readonly { word: string }[],
 	tokens: readonly JapaneseReadingToken[],
+	lookupReading?: (surface: string) => string | undefined,
 ): string[] {
 	const ranges: CellRange[] = [];
 	let lyric = "";
@@ -374,6 +438,7 @@ export function alignJapaneseReadings(
 		lyric += word.word;
 		ranges.push({ start, end: lyric.length });
 	}
+	const cellStarts = new Set(ranges.map((range) => range.start));
 	const contributions: string[][] = Array.from(
 		{ length: words.length },
 		() => [],
@@ -453,7 +518,15 @@ export function alignJapaneseReadings(
 		const morae = preferredMorae(token);
 		if (!morae.length) continue;
 		const units = buildSurfaceUnits(token.surface, token.start);
-		const assignments = tokenAssignments(units, morae);
+		const assignments = tokenAssignments(units, morae, (unit) => {
+			if (!lookupReading || !cellStarts.has(unit.start)) return;
+			return findCompoundBoundary(
+				token.surface,
+				unit.start - token.start,
+				morae,
+				lookupReading,
+			);
+		});
 		const romanizations = romanizeMorae(morae);
 		for (let index = 0; index < units.length; index++) {
 			const unit = units[index];

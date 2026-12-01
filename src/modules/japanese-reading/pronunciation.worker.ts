@@ -1,5 +1,5 @@
-import kuromoji from "kuromoji/build/kuromoji.js";
 import { generateJapaneseReadings } from "./engine";
+import { createSudachiTokenizer } from "./sudachi";
 import type {
 	JapaneseReadingRequest,
 	JapaneseReadingResponse,
@@ -9,20 +9,20 @@ import type {
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 let tokenizerPromise: Promise<JapaneseTokenizer> | undefined;
 
-function loadTokenizer(dictionaryPath: string): Promise<JapaneseTokenizer> {
-	if (!tokenizerPromise) {
-		tokenizerPromise = new Promise<JapaneseTokenizer>((resolve, reject) => {
-			kuromoji
-				.builder({ dicPath: dictionaryPath })
-				.build((error, tokenizer) => {
-					if (error) reject(error);
-					else resolve(tokenizer);
-				});
-		}).then((tokenizer) => {
-			scope.postMessage({ type: "ready" } satisfies JapaneseReadingResponse);
-			return tokenizer;
-		});
+async function initializeTokenizer(dictionaryPath: string) {
+	const response = await fetch(dictionaryPath);
+	if (!response.ok || !response.body) {
+		throw new Error("Unable to load the Japanese dictionary");
 	}
+	const decoded = response.body.pipeThrough(new DecompressionStream("gzip"));
+	const dictionary = new Uint8Array(await new Response(decoded).arrayBuffer());
+	const tokenizer = await createSudachiTokenizer(dictionary);
+	scope.postMessage({ type: "ready" } satisfies JapaneseReadingResponse);
+	return tokenizer;
+}
+
+function loadTokenizer(dictionaryPath: string): Promise<JapaneseTokenizer> {
+	tokenizerPromise ??= initializeTokenizer(dictionaryPath);
 	return tokenizerPromise;
 }
 

@@ -75,7 +75,7 @@ TTML 仓库源可按歌名、歌手或索引中的歌曲 ID 搜索；am-lyrics �
 
 自动生成的读音仅用于显示，不改歌词、逐字时间、翻译或已保存的音译数据，也不影响 TTML 导出和撤销记录。时间戳、高亮与打轴快捷键继续作用于原来的音节。验证词典、对齐和后台请求：`pnpm test:japanese-reading`。
 
-日语识别采用 [kuromoji.js](https://github.com/takuyaa/kuromoji.js) 与其 IPADIC 词典，相关 Apache 2.0 和词典版权声明一同打包。开发时通过 `pnpm prepare:japanese` 从已安装依赖准备词典；开发及构建命令会自动执行此步骤。
+日语识别采用 Sudachi WebAssembly 和 [SudachiDict Core 20261015](https://github.com/WorksApplications/SudachiDict/releases/tag/v20261015)。`pnpm prepare:japanese` 在首次开发或构建时下载并校验固定版本，之后复用本地资源。词典和版权声明随桌面版打包。
 
 ## Apple Music 元数据导入
 

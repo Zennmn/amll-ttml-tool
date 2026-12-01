@@ -1,22 +1,13 @@
 import type { JapaneseReadingToken } from "./alignment";
 
-export interface KuromojiToken {
-	surface_form: string;
+interface TokenizerMorpheme {
+	surface: string;
 	reading?: string;
-	pronunciation?: string;
 	pos?: string;
 }
 
 export interface JapaneseTokenizer {
-	tokenize(text: string): KuromojiToken[];
-}
-
-export interface JapaneseTokenizerFactory {
-	builder(options: { dicPath: string }): {
-		build(
-			callback: (error: Error | null, tokenizer: JapaneseTokenizer) => void,
-		): void;
-	};
+	tokenize(text: string): TokenizerMorpheme[];
 }
 
 export interface JapaneseReadingRequest {

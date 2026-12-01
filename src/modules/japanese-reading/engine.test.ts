@@ -1,20 +1,32 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { gunzipSync } from "node:zlib";
+import dictionary from "./dictionary.json";
 import { generateJapaneseReadings, tokenizeJapaneseReading } from "./engine";
-import type { JapaneseTokenizer, JapaneseTokenizerFactory } from "./types";
+import { createSudachiTokenizer } from "./sudachi";
+import type { JapaneseTokenizer } from "./types";
 
-const require = createRequire(import.meta.url);
-const factory = require("kuromoji") as JapaneseTokenizerFactory;
-const dictionaryPath = join(
-	dirname(require.resolve("kuromoji/package.json")),
-	"dict",
-);
-const tokenizerPromise = new Promise<JapaneseTokenizer>((resolve, reject) => {
-	factory
-		.builder({ dicPath: dictionaryPath })
-		.build((error, tokenizer) => (error ? reject(error) : resolve(tokenizer)));
+const tokenizerPromise = Promise.all([
+	readFile(
+		new URL(
+			`../../../public/dictionaries/sudachi/system_core-${dictionary.version}.dic.gz`,
+			import.meta.url,
+		),
+	),
+	readFile(new URL("./wasm/sudachi_bg.wasm", import.meta.url)),
+]).then(([data, wasm]) => createSudachiTokenizer(gunzipSync(data), wasm));
+
+test("the current Sudachi release recognizes a newly added entry as one token", async () => {
+	const tokenizer = await tokenizerPromise;
+	const tokens = tokenizeJapaneseReading(tokenizer, "防災庁");
+	assert.deepEqual(
+		tokens.map(({ surface, reading }) => [surface, reading]),
+		[["防災庁", "ボウサイチョウ"]],
+	);
+	assert.deepEqual(generateJapaneseReadings(tokenizer, ["防災庁"]), [
+		"bousaichou",
+	]);
 });
 
 test("real local dictionary generates the reference Japanese readings without any supplied romanization", async () => {
@@ -59,9 +71,39 @@ test("contextual compound readings and Japanese particles use natural pronunciat
 		"miru",
 	]);
 	assert.deepEqual(generateJapaneseReadings(tokenizer, ["明日", "は", "雨"]), [
-		"ashita",
+		"asu",
 		"wa",
 		"ame",
+	]);
+});
+
+test("uses dictionary fragments to split contextual compound readings at timing cells", async () => {
+	const tokenizer = await tokenizerPromise;
+
+	assert.deepEqual(
+		generateJapaneseReadings(tokenizer, ["夢", "見", "さ", "せ", "て"]),
+		["yume", "mi", "sa", "se", "te"],
+	);
+	assert.deepEqual(
+		generateJapaneseReadings(tokenizer, [
+			"ガー",
+			"ド",
+			"レー",
+			"ル",
+			"腰",
+			"掛",
+			"け",
+			"て",
+		]),
+		["gaa", "do", "ree", "ru", "koshi", "ka", "ke", "te"],
+	);
+	assert.deepEqual(
+		generateJapaneseReadings(tokenizer, ["全", "部", " ", "全部"]),
+		["zen", "bu", "", "zenbu"],
+	);
+	assert.deepEqual(generateJapaneseReadings(tokenizer, ["足", "音"]), [
+		"ashi",
+		"oto",
 	]);
 });
 
@@ -83,15 +125,12 @@ test("emoji, empty cells, Latin text and punctuation do not shift following Japa
 
 test("unknown kanji cannot become a misleading partial pronunciation", () => {
 	const unknown: JapaneseTokenizer = {
-		tokenize: () => [
-			{ surface_form: "𠮷" },
-			{ surface_form: "野", reading: "ノ" },
-		],
+		tokenize: () => [{ surface: "𠮷" }, { surface: "野", reading: "ノ" }],
 	};
 	assert.deepEqual(generateJapaneseReadings(unknown, ["𠮷野"]), [""]);
 	assert.equal(
 		tokenizeJapaneseReading(
-			{ tokenize: () => [{ surface_form: "unrelated" }] },
+			{ tokenize: () => [{ surface: "unrelated" }] },
 			"花",
 		).length,
 		0,

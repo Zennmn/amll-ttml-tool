@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { syncPronunciationModeAtom } from "$/modules/settings/states";
 import { JapaneseReadingClient } from "./client";
+import dictionary from "./dictionary.json";
 
 let client: JapaneseReadingClient | undefined;
 
@@ -15,11 +16,10 @@ export function getJapaneseReadingClient() {
 					type: "module",
 					name: "japanese-pronunciation",
 				}),
-			// kuromoji's browser path joiner expects a same-origin pathname.
 			dictionaryPath: new URL(
-				`${import.meta.env.BASE_URL}dictionaries/kuromoji/`,
+				`${import.meta.env.BASE_URL}dictionaries/sudachi/system_core-${dictionary.version}.dic.gz`,
 				document.baseURI,
-			).pathname,
+			).href,
 		});
 	}
 	return client;

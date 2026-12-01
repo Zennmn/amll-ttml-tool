@@ -54,8 +54,9 @@ const plugins: PluginOption = [
 		injectRegister: null,
 		disable: !!process.env.TAURI_ENV_PLATFORM,
 		workbox: {
-			globPatterns: ["**/*.{js,css,html,wasm}", "dictionaries/kuromoji/*"],
-			maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+			globPatterns: ["**/*.{js,css,html,wasm}", "dictionaries/sudachi/*"],
+			// Keep the bundled dictionary available offline after the PWA is installed.
+			maximumFileSizeToCacheInBytes: 96 * 1024 * 1024,
 		},
 		manifest: {
 			name: "Apple Music-like lyrics TTML Tool",

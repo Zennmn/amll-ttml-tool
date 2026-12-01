@@ -27,7 +27,7 @@ function setup(timeoutMs = 1000) {
 			workers.push(worker);
 			return worker as unknown as Worker;
 		},
-		dictionaryPath: "/dictionaries/kuromoji/",
+		dictionaryPath: "/dictionaries/sudachi/system_core-test.dic.gz",
 		timeoutMs,
 	});
 	return { client, workers };

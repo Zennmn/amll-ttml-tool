@@ -64,9 +64,10 @@ try {
             Copy-Item -LiteralPath $helperFile.FullName -Destination $helperDestination -Force
         }
         Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $outputDir -Force
-        $japaneseDictionary = Join-Path $repoRoot 'public/dictionaries/kuromoji'
-        Copy-Item -LiteralPath (Join-Path $japaneseDictionary 'LICENSE-2.0.txt') -Destination (Join-Path $outputDir 'kuromoji-LICENSE-2.0.txt') -Force
-        Copy-Item -LiteralPath (Join-Path $japaneseDictionary 'NOTICE.md') -Destination (Join-Path $outputDir 'kuromoji-NOTICE.md') -Force
+        $japaneseDictionary = Join-Path $repoRoot 'public/dictionaries/sudachi'
+        Copy-Item -LiteralPath (Join-Path $japaneseDictionary 'LICENSE-2.0.txt') -Destination (Join-Path $outputDir 'SudachiDict-LICENSE-2.0.txt') -Force
+        Copy-Item -LiteralPath (Join-Path $japaneseDictionary 'LEGAL') -Destination (Join-Path $outputDir 'SudachiDict-LEGAL.txt') -Force
+        Copy-Item -LiteralPath (Join-Path $japaneseDictionary 'sudachi-wasm-LICENSE-2.0.txt') -Destination $outputDir -Force
         $installerDir = Join-Path $releaseDir 'bundle\nsis'
         if (-not $NoBundle -and (Test-Path -LiteralPath $installerDir)) {
             Get-ChildItem -LiteralPath $installerDir -Filter '*-setup.exe' -File |

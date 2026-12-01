@@ -5,12 +5,18 @@ import type { JapaneseReadingToken, JapaneseTokenizer } from "./types";
 export const containsJapaneseScript = (text: string) =>
 	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
 
-// Common literary spellings absent from IPADIC's usual kana entries.
+// Fallbacks for literary spellings the tokenizer cannot resolve.
 const supplementalReadings = new Map([
 	["此処", "ココ"],
 	["其処", "ソコ"],
 	["何処", "ドコ"],
 	["彼処", "アソコ"],
+]);
+
+const particlePronunciations = new Map([
+	["は", "ワ"],
+	["へ", "エ"],
+	["を", "オ"],
 ]);
 
 export function tokenizeJapaneseReading(
@@ -19,7 +25,7 @@ export function tokenizeJapaneseReading(
 ): JapaneseReadingToken[] {
 	let cursor = 0;
 	let tokens = tokenizer.tokenize(text).flatMap((token) => {
-		const surface = token.surface_form;
+		const { surface } = token;
 		if (!surface) return [];
 		// Search sequentially instead of trusting code-point positions as UTF-16
 		// offsets, so emoji and supplementary characters cannot shift readings.
@@ -39,10 +45,8 @@ export function tokenizeJapaneseReading(
 				// Particles use their actual pronunciation (は→wa, へ→e).
 				// Else retain dictionary spelling, including long vowels such as きょう.
 				pronunciation:
-					token.pos === "助詞" && token.pronunciation !== "*"
-						? surface === "を"
-							? "オ"
-							: token.pronunciation
+					token.pos === "助詞"
+						? particlePronunciations.get(surface)
 						: undefined,
 				start,
 				end: cursor,
@@ -84,9 +88,22 @@ export function generateJapaneseReadings(
 		throw new Error("Japanese lyric line is too long");
 	}
 	const tokens = tokenizeJapaneseReading(tokenizer, text);
+	const fragmentReadings = new Map<string, string | undefined>();
+	const lookupReading = (surface: string) => {
+		if (fragmentReadings.has(surface)) return fragmentReadings.get(surface);
+		const parts = tokenizeJapaneseReading(tokenizer, surface);
+		const reading =
+			parts.map((part) => part.surface).join("") === surface &&
+			parts.every((part) => part.reading)
+				? parts.map((part) => part.reading).join("")
+				: undefined;
+		fragmentReadings.set(surface, reading);
+		return reading;
+	};
 	const readings = alignJapaneseReadings(
 		words.map((word) => ({ word })),
 		tokens,
+		lookupReading,
 	);
 	let offset = 0;
 	return readings.map((reading, index) => {

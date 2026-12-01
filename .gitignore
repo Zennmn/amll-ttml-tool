@@ -14,7 +14,7 @@ dist-desktop
 /desktop-app/
 /desktop-app-settings-fix-*/
 /diagnostic-build/
-/public/dictionaries/kuromoji/
+/public/dictionaries/
 *.local
 **/target
 /.tauri
