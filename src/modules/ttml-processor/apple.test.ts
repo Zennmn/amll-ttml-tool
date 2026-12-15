@@ -241,3 +241,34 @@ test("untimed lyrics preserve source section bounds and line-timed harmonies sta
 	const line = parse(exportApple(lyric, "Line", "en")).documentElement;
 	assert.equal(attr(all(line, "span")[0], "begin"), undefined);
 });
+
+test("zero spatial offsets leave no audio stub, while imported custom roles survive", () => {
+	for (const value of ["0", "0.000", "-0.000", "0:00.000", ""]) {
+		const doc = importApple(
+			native.replace('lyricOffset="0.250"', 'lyricOffset="' + value + '"'),
+		);
+		const xml = exportApple(doc, "Word", "ja");
+		assert.doesNotMatch(xml, /lyricOffset|<audio/);
+		assert.match(xml, /leadingSilence="1.000"/);
+	}
+	const doc = importApple(
+		native.replace(
+			'role="spatial" lyricOffset="0.250"',
+			'role="custom" lyricOffset="0"',
+		),
+	);
+	const xml = exportApple(doc, "Word", "ja");
+	assert.match(xml, /role="custom"/);
+	assert.doesNotMatch(xml, /lyricOffset/);
+});
+test("spatial offset does not change the original timing", () => {
+	const doc = importApple(native);
+	const baseline = exportApple(doc, "Word", "ja").split("<body")[1];
+	for (const offset of ["-0.250", "0.125"]) {
+		assert.ok(doc.apple);
+		doc.apple.audio = [{ role: "spatial", offset }];
+		const xml = exportApple(doc, "Word", "ja");
+		assert.equal(xml.split("<body")[1], baseline);
+		assert.ok(xml.includes('role="spatial" lyricOffset="' + offset + '"'));
+	}
+});

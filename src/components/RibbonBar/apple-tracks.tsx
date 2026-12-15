@@ -1,5 +1,4 @@
 import { uid } from "uid";
-import { AM } from "$/modules/ttml-processor/apple-xml";
 import {
 	Add16Regular,
 	Delete16Regular,
@@ -102,9 +101,6 @@ function Picker({
 			</Select.Content>
 		</Select.Root>
 	);
-}
-function validTime(v?: string) {
-	return !v || /^-?([0-9]+:){0,2}[0-9]+([.][0-9]+)?$/.test(v);
 }
 function SyllableTiming({
 	entry,
@@ -349,25 +345,11 @@ function TrackDialog({
 			if (a) Object.assign(a, patch);
 		});
 	const invalidLang = am.tracks.some((a) => !normalizeTtmlLanguage(a.language));
-	const invalidTime = [
-		am.duration,
-		am.silence,
-		...(am.audio ?? []).map((a) => a.offset),
-	].some((v) => !validTime(v));
 	const invalidWords = doc.lyricLines.some((l) =>
 		Object.values(l.apple?.entries ?? {}).some((e) =>
 			e.words?.some((w) => w.endTime < w.startTime || w.startTime < 0),
 		),
 	);
-	const writers = doc.metadata
-		.filter((m) => ["songwriter", "songwriters"].includes(m.key))
-		.flatMap((m) => m.value);
-	const agents: [string, string][] = [
-		["-", t("apple.inherit", "继承")],
-		...(doc.agents ?? []).map(
-			(a) => [a.id, a.name || a.id] as [string, string],
-		),
-	];
 	const label = (k: Kind) =>
 		k === "translation"
 			? t("apple.translation", "翻译")
@@ -385,7 +367,7 @@ function TrackDialog({
 				<Flex direction="column" style={{ maxHeight: "82dvh" }}>
 					<Flex direction="column" px="5" pt="5">
 						<Dialog.Title mb="1">
-							{t("apple.title", "歌词轨道与播放设置")}
+							{t("apple.title", "管理歌词轨道")}
 						</Dialog.Title>
 						<Dialog.Description size="2" color="gray">
 							{t(
@@ -408,12 +390,6 @@ function TrackDialog({
 									</Badge>
 								</Tabs.Trigger>
 							))}
-							<Tabs.Trigger value="singers">
-								{t("apple.vocals", "演唱分配")}
-							</Tabs.Trigger>
-							<Tabs.Trigger value="audio">
-								{t("apple.playback", "播放信息")}
-							</Tabs.Trigger>
 						</Tabs.List>
 						<Flex
 							direction="column"
@@ -421,364 +397,135 @@ function TrackDialog({
 							gap="4"
 							style={{ overflowY: "auto", minHeight: "min(185px,30vh)" }}
 						>
-							{tab === "audio" ? (
-								<>
-									<Grid columns="2" gap="3">
-										{(["duration", "silence", "generation"] as const).map(
-											(k, i) => (
-												<Field
-													key={k}
-													label={
-														[
-															t("apple.duration", "歌曲时长"),
-															t("apple.silence", "前导静音"),
-															t("apple.gen", "歌词生成 ID"),
-														][i]
-													}
-													value={am[k]}
-													invalid={i < 2 && !validTime(am[k])}
-													placeholder={["3:42.000", "0.000", ""][i]}
-													change={(v) =>
-														update((d) => {
-															appleData(d)[k] = v;
-														})
+							<Flex align="center" gap="2" wrap="wrap">
+								{tracks.map((a, i) => (
+									<Button
+										key={a.id}
+										size="2"
+										variant={track === a ? "solid" : "soft"}
+										color={track === a ? undefined : "gray"}
+										onClick={() => select(a.id)}
+									>
+										{a.language || label(kind) + " " + (i + 1)}
+										{a.type === "replacement"
+											? " · " + t("apple.replace", "替换")
+											: ""}
+									</Button>
+								))}
+								<Button variant="outline" onClick={create}>
+									<Add16Regular />
+									{t("apple.add", "添加轨道")}
+								</Button>
+							</Flex>
+							{track ? (
+								<Flex
+									direction="column"
+									gap="3"
+									p="3"
+									style={{
+										background: "var(--gray-2)",
+										borderRadius: "var(--radius-3)",
+										border: "1px solid var(--gray-a5)",
+									}}
+								>
+									<Flex align="end" gap="3" wrap="wrap">
+										<Field
+											label={t("apple.tag", "语言标签")}
+											placeholder={
+												kind === "translation" ? "zh-Hans" : "ja-Latn"
+											}
+											value={track.language}
+											invalid={!normalizeTtmlLanguage(track.language)}
+											change={(v) => setTrack({ language: v.trim() })}
+										/>
+										{kind === "translation" && (
+											<Picker
+												label={label(kind)}
+												value={track.type || "subtitle"}
+												options={[
+													["subtitle", t("apple.subtitle", "字幕")],
+													["replacement", t("apple.replace", "替换")],
+												]}
+												change={(type) => setTrack({ type })}
+											/>
+										)}
+										<Flex asChild align="center" gap="2" pb="1">
+											<label>
+												<Switch
+													size="1"
+													checked={track.automatic === "true"}
+													onCheckedChange={(v) =>
+														setTrack({ automatic: String(v) })
 													}
 												/>
-											),
-										)}
-									</Grid>
-									<Flex align="center" justify="between">
-										<Text size="2" weight="medium">
-											{t("apple.audio", "音频版本")}
-										</Text>
-										<Button
-											size="1"
-											variant="soft"
-											onClick={() =>
-												update((d) => {
-													const a = appleData(d);
-													a.audio ??= [];
-													a.audio.push({ id: uid(), role: "spatial" });
-												})
-											}
-										>
-											<Add16Regular />
-											{t("apple.addAudio", "添加版本")}
-										</Button>
-									</Flex>
-									{am.audio?.map((a, i) => (
-										<Grid key={a.id} columns="1fr 1fr auto" align="end" gap="2">
-											<Field
-												label={t("apple.role", "音频角色")}
-												value={a.role}
-												placeholder="spatial"
-												change={(v) =>
-													update((d) => {
-														const a = appleData(d).audio?.[i];
-														if (a) a.role = v;
-													})
-												}
-											/>
-											<Field
-												label={t("apple.offset", "歌词偏移（秒）")}
-												invalid={!validTime(a.offset)}
-												value={a.offset}
-												placeholder="0.250"
-												change={(v) =>
-													update((d) => {
-														const a = appleData(d).audio?.[i];
-														if (a) a.offset = v;
-													})
-												}
-											/>
+												<Text size="2">{t("apple.auto", "自动生成")}</Text>
+											</label>
+										</Flex>
+										<Tooltip content={t("apple.remove", "删除此轨道")}>
 											<IconButton
+												ml="auto"
+												mr="1"
+												mb="1"
+												color="red"
 												variant="ghost"
 												aria-label={del}
-												m="1"
-												color="gray"
-												onClick={() =>
-													update((d) => {
-														appleData(d).audio?.splice(i, 1);
-													})
-												}
+												onClick={remove}
 											>
 												<Delete16Regular />
 											</IconButton>
-										</Grid>
-									))}
-									{writers.length > 0 && (
-										<Grid columns="2" gap="3">
-											{writers.map((name) => (
-												<Field
-													key={name}
-													label={name + " · Apple Artist ID"}
-													value={
-														am.writers?.find((w) => w.name === name)?.artistId
-													}
-													change={(v) =>
-														update((d) => {
-															const a = appleData(d);
-															a.writers ??= [];
-															const list = a.writers;
-															const w = list.find((w) => w.name === name);
-															if (w) w.artistId = v;
-															else list.push({ name, artistId: v });
-														})
-													}
-												/>
-											))}
-										</Grid>
-									)}
-								</>
+										</Tooltip>
+									</Flex>
+								</Flex>
 							) : (
+								<Text color="gray" size="2">
+									{t("apple.empty", "添加一条轨道，填写语言标签后即可编辑。")}
+								</Text>
+							)}
+							{line && track && (
 								<>
-									{tab !== "singers" && (
-										<>
-											<Flex align="center" gap="2" wrap="wrap">
-												{tracks.map((a, i) => (
-													<Button
-														key={a.id}
-														size="2"
-														variant={track === a ? "solid" : "soft"}
-														color={track === a ? undefined : "gray"}
-														onClick={() => select(a.id)}
-													>
-														{a.language || label(kind) + " " + (i + 1)}
-														{a.type === "replacement"
-															? " · " + t("apple.replace", "替换")
-															: ""}
-													</Button>
-												))}
-												<Button variant="outline" onClick={create}>
-													<Add16Regular />
-													{t("apple.add", "添加轨道")}
-												</Button>
-											</Flex>
-											{track ? (
-												<Flex
-													direction="column"
-													gap="3"
-													p="3"
-													style={{
-														background: "var(--gray-2)",
-														borderRadius: "var(--radius-3)",
-														border: "1px solid var(--gray-a5)",
-													}}
-												>
-													<Flex align="end" gap="3" wrap="wrap">
-														<Field
-															label={t("apple.tag", "语言标签")}
-															placeholder={
-																kind === "translation" ? "zh-Hans" : "ja-Latn"
-															}
-															value={track.language}
-															invalid={!normalizeTtmlLanguage(track.language)}
-															change={(v) => setTrack({ language: v.trim() })}
-														/>
-														{kind === "translation" && (
-															<Picker
-																label={label(kind)}
-																value={track.type || "subtitle"}
-																options={[
-																	["subtitle", t("apple.subtitle", "字幕")],
-																	["replacement", t("apple.replace", "替换")],
-																]}
-																change={(type) => setTrack({ type })}
-															/>
-														)}
-														<Flex asChild align="center" gap="2" pb="1">
-															<label>
-																<Switch
-																	size="1"
-																	checked={track.automatic === "true"}
-																	onCheckedChange={(v) =>
-																		setTrack({ automatic: String(v) })
-																	}
-																/>
-																<Text size="2">
-																	{t("apple.auto", "自动生成")}
-																</Text>
-															</label>
-														</Flex>
-														<Tooltip content={t("apple.remove", "删除此轨道")}>
-															<IconButton
-																ml="auto"
-																mr="1"
-																mb="1"
-																color="red"
-																variant="ghost"
-																aria-label={del}
-																onClick={remove}
-															>
-																<Delete16Regular />
-															</IconButton>
-														</Tooltip>
-													</Flex>
-												</Flex>
-											) : (
-												<Text color="gray" size="2">
-													{t(
-														"apple.empty",
-														"添加一条轨道，填写语言标签后即可编辑。",
-													)}
-												</Text>
-											)}
-										</>
-									)}
-									{!line && tab === "singers" && (
-										<Text size="2" color="gray">
-											{t("apple.noLines", "请先添加歌词行，再分配演唱者。")}
+									<Flex direction="column" gap="2">
+										<Text weight="medium" size="2">
+											{t("apple.line", "歌词行")}
 										</Text>
+										<Picker
+											label={t("apple.line", "歌词行")}
+											value={String(index)}
+											options={doc.lyricLines.map((l, i) => [
+												String(i),
+												i +
+													1 +
+													" · " +
+													l.words
+														.map((w) => w.word)
+														.join("")
+														.slice(0, 48),
+											])}
+											change={(v) => setIndex(Number(v))}
+										/>
+									</Flex>
+									{!entry?.words?.length && (
+										<Field
+											label={label(kind)}
+											value={entry?.text}
+											change={(text) =>
+												update((d) => {
+													const l = d.lyricLines[index];
+													const e = text
+														? { text, attrs: entry?.attrs }
+														: undefined;
+													storeEntry(l, track.id, e);
+													showEntry(l, kind, e);
+												})
+											}
+										/>
 									)}
-									{line && (track || tab === "singers") && (
-										<>
-											<Flex direction="column" gap="2">
-												<Text weight="medium" size="2">
-													{t("apple.line", "歌词行")}
-												</Text>
-												<Picker
-													label={t("apple.line", "歌词行")}
-													value={String(index)}
-													options={doc.lyricLines.map((l, i) => [
-														String(i),
-														i +
-															1 +
-															" · " +
-															l.words
-																.map((w) => w.word)
-																.join("")
-																.slice(0, 48),
-													])}
-													change={(v) => setIndex(Number(v))}
-												/>
-											</Flex>
-											{tab === "singers" ? (
-												<>
-													<Flex align="center" gap="3" wrap="wrap">
-														{!line.isBG && (
-															<>
-																<Text size="2">
-																	{t("apple.section", "从此行开始的段落")}
-																</Text>
-																<Picker
-																	label={t("apple.section", "从此行开始的段落")}
-																	options={agents}
-																	value={line.apple?.sectionAgent || "-"}
-																	change={(v) =>
-																		update((d) => {
-																			const l = d.lyricLines[index];
-																			l.songPart ??= "";
-																			l.apple ??= {};
-																			l.apple.sectionAgent =
-																				v === "-" ? undefined : v;
-																		})
-																	}
-																/>
-															</>
-														)}
-														<Text size="2">{t("apple.singer", "本行")}</Text>
-														<Picker
-															label={t("apple.singer", "本行")}
-															options={agents}
-															value={line.agent || "-"}
-															change={(v) =>
-																update((d) => {
-																	d.lyricLines[index].agent =
-																		v === "-" ? "" : v;
-																})
-															}
-														/>
-													</Flex>
-													<Flex asChild gap="2" align="center">
-														<label>
-															<Switch
-																size="1"
-																checked={
-																	line.apple?.attrs?.some(
-																		(a) =>
-																			a.name === "itunes:parenthesis" &&
-																			a.value === "keep",
-																	) ?? false
-																}
-																onCheckedChange={(checked) =>
-																	update((d) => {
-																		const l = d.lyricLines[index];
-																		l.apple ??= {};
-																		const attrs =
-																			l.apple.attrs?.filter(
-																				(a) => a.name !== "itunes:parenthesis",
-																			) ?? [];
-																		if (checked)
-																			attrs.push({
-																				name: "itunes:parenthesis",
-																				ns: AM,
-																				value: "keep",
-																			});
-																		l.apple.attrs = attrs;
-																	})
-																}
-															/>
-															<Text size="2">
-																{t("apple.keep", "保留本行括号")}
-															</Text>
-														</label>
-													</Flex>
-													{line.words.map(
-														(w, i) =>
-															w.word.trim() && (
-																<Grid
-																	key={w.id}
-																	columns="1fr 1fr"
-																	gap="2"
-																	align="center"
-																>
-																	<Text size="2">{w.word}</Text>
-																	<Picker
-																		label={w.word}
-																		options={agents}
-																		value={w.agent || "-"}
-																		change={(v) =>
-																			update((d) => {
-																				d.lyricLines[index].words[i].agent =
-																					v === "-" ? undefined : v;
-																			})
-																		}
-																	/>
-																</Grid>
-															),
-													)}
-												</>
-											) : (
-												track && (
-													<>
-														{!entry?.words?.length && (
-															<Field
-																label={label(kind)}
-																value={entry?.text}
-																change={(text) =>
-																	update((d) => {
-																		const l = d.lyricLines[index];
-																		const e = text
-																			? { text, attrs: entry?.attrs }
-																			: undefined;
-																		storeEntry(l, track.id, e);
-																		showEntry(l, kind, e);
-																	})
-																}
-															/>
-														)}
-														<SyllableTiming
-															key={track.id + ":" + line.id}
-															entry={entry}
-															start={line.startTime}
-															end={line.endTime}
-															editWords={editWords}
-														/>
-													</>
-												)
-											)}
-										</>
-									)}
+									<SyllableTiming
+										key={track.id + ":" + line.id}
+										entry={entry}
+										start={line.startTime}
+										end={line.endTime}
+										editWords={editWords}
+									/>
 								</>
 							)}
 						</Flex>
@@ -790,7 +537,7 @@ function TrackDialog({
 						align="center"
 						style={{ borderTop: "1px solid var(--gray-a5)" }}
 					>
-						{(invalidLang || invalidTime || invalidWords) && (
+						{(invalidLang || invalidWords) && (
 							<Text size="1" color="red" mr="auto">
 								{invalidLang
 									? t("apple.invalid", "请填写有效的语言标签，如 en 或 ja-Latn")
@@ -801,7 +548,7 @@ function TrackDialog({
 							{t("apple.cancel", "取消")}
 						</Button>
 						<Button
-							disabled={invalidLang || invalidTime || invalidWords}
+							disabled={invalidLang || invalidWords}
 							onClick={() => {
 								save(doc);
 								close();
@@ -867,11 +614,11 @@ export function AppleTracks() {
 									{t("apple.add", "添加轨道")}
 								</Button>
 							)}
-							<Tooltip content={t("apple.title", "歌词轨道与播放设置")}>
+							<Tooltip content={t("apple.title", "管理歌词轨道")}>
 								<IconButton
 									size="1"
 									variant="soft"
-									aria-label={t("apple.title", "歌词轨道与播放设置") + name}
+									aria-label={t("apple.title", "管理歌词轨道") + name}
 									onClick={() => setOpen(k)}
 								>
 									<Settings16Regular />

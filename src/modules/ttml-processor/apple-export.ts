@@ -304,9 +304,19 @@ export function exportApple(
 		}
 	}
 	for (const a of am.audio ?? []) {
+		// Omit zero offsets, including those imported as signed or clock-form zero.
+		const offset = a.offset?.trim();
+		const hasOffset =
+			offset && !/^[+-]?(?:0+:)*0+(?:[.]0+)?(?:ms|s)?$/.test(offset);
+		if (
+			!hasOffset &&
+			!a.attrs?.length &&
+			(!a.role || a.role === "spatial" || a.role === "stereo")
+		)
+			continue;
 		const el = node(itunes, "audio", a.attrs);
 		set(el, "role", a.role);
-		set(el, "lyricOffset", a.offset);
+		if (hasOffset) set(el, "lyricOffset", offset);
 	}
 	for (const extra of am.extraApple ?? []) restore(itunes, extra);
 	const body = node(root, "body", am.body);

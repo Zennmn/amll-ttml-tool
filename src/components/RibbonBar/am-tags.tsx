@@ -1,5 +1,7 @@
+import { AM } from "$/modules/ttml-processor/apple-xml";
 import {
 	Button,
+	Checkbox,
 	Dialog,
 	Flex,
 	Grid,
@@ -9,13 +11,14 @@ import {
 } from "@radix-ui/themes";
 import { atom, useAtomValue } from "jotai";
 import { useSetImmerAtom } from "jotai-immer";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { refreshAgentDuetStates } from "$/modules/ttml-processor";
 import {
 	lyricLinesAtom,
 	projectIdAtom,
 	selectedLinesAtom,
+	selectedWordsAtom,
 } from "$/states/main";
 import type { TTMLAgent } from "$/types/ttml";
 import { RibbonSection } from "./common";
@@ -40,11 +43,9 @@ const AGENT_TYPES = ["person", "group", "other"];
 const VALID_ID = /^[\p{L}_][\p{L}\p{M}\p{N}_.-]*$/u;
 const NO_AGENTS: TTMLAgent[] = [];
 
-const selectedPrimaryLinesAtom = atom((get) => {
+const selectedRowsAtom = atom((get) => {
 	const selected = get(selectedLinesAtom);
-	return get(lyricLinesAtom).lyricLines.filter(
-		(line) => !line.isBG && selected.has(line.id),
-	);
+	return get(lyricLinesAtom).lyricLines.filter((line) => selected.has(line.id));
 });
 const agentsAtom = atom((get) => get(lyricLinesAtom).agents ?? NO_AGENTS);
 
@@ -314,22 +315,118 @@ function AgentRow({
 	);
 }
 
+const selectedTokensAtom = atom((get) => {
+	const ids = get(selectedWordsAtom);
+	if (!ids.size) return [];
+	return get(lyricLinesAtom).lyricLines.flatMap((l) =>
+		l.words.filter((w) => ids.has(w.id)),
+	);
+});
+export function KeepParentheses() {
+	const { t } = useTranslation();
+	const id = useId();
+	const selected = useAtomValue(selectedRowsAtom);
+	const edit = useSetImmerAtom(lyricLinesAtom);
+	const count = selected.filter((l) =>
+		l.apple?.attrs?.some(
+			(a) => a.name === "itunes:parenthesis" && a.value === "keep",
+		),
+	).length;
+	return (
+		<>
+			<Text size="1" wrap="nowrap">
+				<label htmlFor={id}>{t("apple.keep", "保留括号")}</label>
+			</Text>
+			<Checkbox
+				id={id}
+				disabled={!selected.length}
+				checked={
+					count === 0
+						? false
+						: count === selected.length
+							? true
+							: "indeterminate"
+				}
+				onCheckedChange={(value) => {
+					const ids = new Set(selected.map((l) => l.id));
+					edit((d) => {
+						for (const l of d.lyricLines) {
+							if (!ids.has(l.id)) continue;
+							l.apple ??= {};
+							const attrs =
+								l.apple.attrs?.filter((a) => a.name !== "itunes:parenthesis") ??
+								[];
+							if (value === true)
+								attrs.push({
+									name: "itunes:parenthesis",
+									ns: AM,
+									value: "keep",
+								});
+							l.apple.attrs = attrs;
+						}
+					});
+				}}
+			/>
+		</>
+	);
+}
+function AgentSelect({
+	label,
+	values,
+	change,
+}: {
+	label: string;
+	values: (string | undefined)[];
+	change: (id: string) => void;
+}) {
+	const { t } = useTranslation();
+	const agents = useAtomValue(agentsAtom);
+	const ids = new Set(values.map((v) => v || NONE));
+	return (
+		<>
+			<Text size="1" wrap="nowrap">
+				{label}
+			</Text>
+			<Select.Root
+				size="1"
+				value={ids.size === 1 ? [...ids][0] : ""}
+				disabled={!values.length || !agents.length}
+				onValueChange={(v) => change(v === NONE ? "" : v)}
+			>
+				<Select.Trigger
+					aria-label={label}
+					placeholder={
+						ids.size > 1
+							? t("amTags.mixed", "多个值")
+							: t("amTags.unassigned", "未分配")
+					}
+				/>
+				<Select.Content>
+					<Select.Item value={NONE}>{t("apple.inherit", "继承")}</Select.Item>
+					{agents.map((a) => (
+						<Select.Item key={a.id} value={a.id}>
+							{a.name ? a.name + " · " + a.id : a.id}
+						</Select.Item>
+					))}
+				</Select.Content>
+			</Select.Root>
+		</>
+	);
+}
 function AmTagsContent() {
 	const { t } = useTranslation();
-	const selected = useAtomValue(selectedPrimaryLinesAtom);
+	const selected = useAtomValue(selectedRowsAtom);
 	const editLyric = useSetImmerAtom(lyricLinesAtom);
-	const agents = useAtomValue(agentsAtom);
+	const words = useAtomValue(selectedTokensAtom);
 	const [manageOpen, setManageOpen] = useState(false);
 	const [editingPart, setEditingPart] = useState<{
 		lineId: string;
 		value: string;
 	}>();
-	const first = selected[0];
+	const first = selected.find((l) => !l.isBG);
 	const part = first?.songPart || NONE;
-	const assignedAgents = new Set(selected.map((line) => line.agent || NONE));
-	const agentValue = assignedAgents.size === 1 ? [...assignedAgents][0] : "";
 	const partLabel = t("amTags.songPart", "Song Part");
-	const agentLabel = t("amTags.agent", "Agent");
+
 	const manageLabel = t("amTags.manage", "管理演唱者");
 	const savePart = (lineId: string, value?: string) =>
 		editLyric((state) => {
@@ -341,7 +438,7 @@ function AmTagsContent() {
 
 	return (
 		<RibbonSection label={t("amTags.title", "AM 标记")}>
-			<Grid columns="auto minmax(6em, 1fr)" gap="1" align="center">
+			<Grid columns="auto 102px auto 102px" gapX="2" gapY="1" align="center">
 				<Text
 					size="1"
 					title={t("amTags.partHint", "从选中的第一条主歌词行开始此段落")}
@@ -375,41 +472,43 @@ function AmTagsContent() {
 						</Select.Item>
 					</Select.Content>
 				</Select.Root>
-				<Text size="1">{agentLabel}</Text>
-				<Select.Root
-					size="1"
-					value={agentValue}
-					disabled={!first || !agents.length}
-					onValueChange={(value) => {
-						const ids = new Set(selected.map((line) => line.id));
-						editLyric((state) => {
-							for (const line of state.lyricLines) {
-								if (!line.isBG && ids.has(line.id))
-									line.agent = value === NONE ? "" : value;
-							}
-							refreshAgentDuetStates(state);
+				<AgentSelect
+					label={t("apple.sectionSinger", "段落演唱者")}
+					values={first ? [first.apple?.sectionAgent] : []}
+					change={(value) =>
+						editLyric((d) => {
+							const l = d.lyricLines.find((l) => l.id === first?.id);
+							if (!l || (!value && !l.apple?.sectionAgent)) return;
+							l.songPart ??= "";
+							l.apple ??= {};
+							l.apple.sectionAgent = value || undefined;
+							refreshAgentDuetStates(d);
+						})
+					}
+				/>
+				<AgentSelect
+					label={t("apple.lineSinger", "本行演唱者")}
+					values={selected.map((l) => l.agent)}
+					change={(value) => {
+						const ids = new Set(selected.map((l) => l.id));
+						editLyric((d) => {
+							for (const l of d.lyricLines) if (ids.has(l.id)) l.agent = value;
+							refreshAgentDuetStates(d);
 						});
 					}}
-				>
-					<Select.Trigger
-						aria-label={agentLabel}
-						placeholder={
-							assignedAgents.size > 1
-								? t("amTags.mixed", "多个值")
-								: t("amTags.unassigned", "未分配")
-						}
-					/>
-					<Select.Content>
-						<Select.Item value={NONE}>
-							{t("amTags.unassigned", "未分配")}
-						</Select.Item>
-						{agents.map((agent) => (
-							<Select.Item key={agent.id} value={agent.id}>
-								{agent.name ? agent.name + " · " + agent.id : agent.id}
-							</Select.Item>
-						))}
-					</Select.Content>
-				</Select.Root>
+				/>
+				<AgentSelect
+					label={t("apple.wordSinger", "逐字演唱者")}
+					values={words.map((w) => w.agent)}
+					change={(value) => {
+						const ids = new Set(words.map((w) => w.id));
+						editLyric((d) => {
+							for (const line of d.lyricLines)
+								for (const w of line.words)
+									if (ids.has(w.id)) w.agent = value || undefined;
+						});
+					}}
+				/>
 				<Grid gridColumn="1 / -1">
 					<Button size="1" variant="soft" onClick={() => setManageOpen(true)}>
 						{manageLabel}

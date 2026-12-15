@@ -51,7 +51,7 @@ import { openSidebarTabsAtom, toggleTabAtom } from "$/states/sidebar.ts";
 import { type LyricLine, type LyricWord, newLyricLine } from "$/types/ttml";
 import { msToTimestamp, parseTimespan } from "$/utils/timestamp.ts";
 import { AppleTracks } from "./apple-tracks";
-import { AmTagsRibbon } from "./am-tags";
+import { AmTagsRibbon, KeepParentheses } from "./am-tags";
 import { RibbonFrame, RibbonSection } from "./common";
 
 const MULTIPLE_VALUES = Symbol("multiple-values");
@@ -329,7 +329,7 @@ function EditField<
 					}
 					return state;
 				});
-			} catch (err) {
+			} catch {
 				if (compareValue) setFieldInput(compareValue);
 			}
 		},
@@ -774,7 +774,13 @@ export const EditModeRibbonBar: FC = forwardRef<HTMLDivElement>(
 					</Grid>
 				</RibbonSection>
 				<RibbonSection label={t("ribbonBar.editMode.lineProperties", "行属性")}>
-					<Grid columns="0fr 0fr" gap="4" gapY="1" flexGrow="1" align="center">
+					<Grid
+						columns="auto auto auto auto"
+						gap="2"
+						gapY="1"
+						flexGrow="1"
+						align="center"
+					>
 						<CheckboxField
 							label={t("ribbonBar.editMode.bgLyric", "背景歌词")}
 							defaultValue={false}
@@ -793,6 +799,7 @@ export const EditModeRibbonBar: FC = forwardRef<HTMLDivElement>(
 							fieldName="ignoreSync"
 							defaultValue={false}
 						/>
+						<KeepParentheses />
 					</Grid>
 				</RibbonSection>
 				<AmTagsRibbon />

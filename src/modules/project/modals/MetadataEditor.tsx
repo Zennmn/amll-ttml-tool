@@ -1,3 +1,5 @@
+import { PlaybackMetadata } from "./PlaybackMetadata";
+import { SoundWaveCircle20Regular } from "@fluentui/react-icons";
 import {
 	Add16Regular,
 	AlbumRegular,
@@ -388,7 +390,11 @@ export const MetadataEditor = () => {
 	const [lyricLines, setLyricLines] = useImmerAtom(lyricLinesAtom);
 	const projectId = useAtomValue(projectIdAtom);
 	const importAppleMusicMetadata = useSetAtom(importAppleMusicMetadataAtom);
-	const [appleMusicImportOpen, setAppleMusicImportOpen] = useState(false);
+	const [panel, setPanel] = useState<"fields" | "import" | "playback">(
+		"fields",
+	);
+	const appleMusicImportOpen = panel === "import";
+	const playback = panel === "playback";
 
 	const { t } = useTranslation();
 
@@ -599,7 +605,7 @@ export const MetadataEditor = () => {
 			}
 		});
 		setActiveKey(nextKey);
-		setAppleMusicImportOpen(false);
+		setPanel("fields");
 		setCustomKey("");
 	}, [customKey, setLyricLines]);
 
@@ -615,7 +621,7 @@ export const MetadataEditor = () => {
 			open={metadataEditorDialog}
 			onOpenChange={(open) => {
 				setMetadataEditorDialog(open);
-				if (!open) setAppleMusicImportOpen(false);
+				if (!open) setPanel("fields");
 			}}
 		>
 			<Dialog.Content className={styles.dialogContent}>
@@ -632,7 +638,7 @@ export const MetadataEditor = () => {
 							type="button"
 							className={styles.navItem}
 							data-active={appleMusicImportOpen || undefined}
-							onClick={() => setAppleMusicImportOpen(true)}
+							onClick={() => setPanel("import")}
 						>
 							<span className={styles.navIcon}>
 								<AppleMusicIcon />
@@ -641,9 +647,22 @@ export const MetadataEditor = () => {
 								{t("metadataDialog.appleMusic.title", "从 Apple Music 导入")}
 							</span>
 						</button>
+						<button
+							type="button"
+							className={styles.navItem}
+							data-active={playback || undefined}
+							onClick={() => setPanel("playback")}
+						>
+							<span className={styles.navIcon}>
+								<SoundWaveCircle20Regular />
+							</span>
+							<span className={styles.navItemText}>
+								{t("apple.playback", "播放信息")}
+							</span>
+						</button>
 						{navOptions.map((option) => {
 							const selected =
-								!appleMusicImportOpen && activeOption?.value === option.value;
+								panel === "fields" && activeOption?.value === option.value;
 							const entry = lyricLines.metadata.find(
 								(metadata) => metadata.key === option.value,
 							);
@@ -657,7 +676,7 @@ export const MetadataEditor = () => {
 									className={styles.navItem}
 									data-active={selected || undefined}
 									onClick={() => {
-										setAppleMusicImportOpen(false);
+										setPanel("fields");
 										setActiveKey(option.value);
 									}}
 								>
@@ -692,11 +711,16 @@ export const MetadataEditor = () => {
 					<header className={styles.header}>
 						<div className={styles.titleBlock}>
 							<Heading size="7" className={styles.pageTitle}>
-								{appleMusicImportOpen
-									? t("metadataDialog.appleMusic.title", "从 Apple Music 导入")
-									: activeOption?.label}
+								{playback
+									? t("apple.playback", "播放信息")
+									: appleMusicImportOpen
+										? t(
+												"metadataDialog.appleMusic.title",
+												"从 Apple Music 导入",
+											)
+										: activeOption?.label}
 							</Heading>
-							{activeOption && !appleMusicImportOpen && (
+							{activeOption && panel === "fields" && (
 								<Text size="2" color="gray" className={styles.titleMeta}>
 									{activeOption.value}
 								</Text>
@@ -704,12 +728,14 @@ export const MetadataEditor = () => {
 						</div>
 					</header>
 
-					<div className={styles.scrollContent}>
-						{appleMusicImportOpen && metadataEditorDialog ? (
+					<div key={panel} className={styles.scrollContent}>
+						{playback ? (
+							<PlaybackMetadata key={projectId} />
+						) : appleMusicImportOpen && metadataEditorDialog ? (
 							<AppleMusicMetadataImport
 								key={projectId}
 								metadata={lyricLines.metadata}
-								onCancel={() => setAppleMusicImportOpen(false)}
+								onCancel={() => setPanel("fields")}
 								onApply={(preview, fields) => {
 									const result = importAppleMusicMetadata({
 										projectId,
@@ -732,7 +758,7 @@ export const MetadataEditor = () => {
 											),
 										);
 									}
-									setAppleMusicImportOpen(false);
+									setPanel("fields");
 									setActiveKey(fields[0] ?? "musicName");
 								}}
 							/>
@@ -758,34 +784,42 @@ export const MetadataEditor = () => {
 						)}
 					</div>
 
-					<Flex
-						gap="2"
-						direction={{
-							sm: "row",
-							initial: "column",
-						}}
-						className={styles.dialogFooter}
-					>
-						<Button
-							style={{ flex: "1 0 auto" }}
-							color="red"
-							variant="solid"
-							onClick={clearAllMetadata}
+					{playback ? (
+						<Flex className={styles.dialogFooter} justify="end">
+							<Dialog.Close>
+								<Button>{t("apple.done", "完成")}</Button>
+							</Dialog.Close>
+						</Flex>
+					) : (
+						<Flex
+							gap="2"
+							direction={{
+								sm: "row",
+								initial: "column",
+							}}
+							className={styles.dialogFooter}
 						>
-							<Delete16Regular />
-							{t("metadataDialog.clear", "清空")}
-						</Button>
-						<Button asChild variant="soft">
-							<a
-								target="_blank"
-								rel="noreferrer"
-								href="https://github.com/amll-dev/amll-ttml-tool/wiki/%E6%AD%8C%E8%AF%8D%E5%85%83%E6%95%B0%E6%8D%AE"
+							<Button
+								style={{ flex: "1 0 auto" }}
+								color="red"
+								variant="solid"
+								onClick={clearAllMetadata}
 							>
-								<Info16Regular />
-								{t("metadataDialog.info", "了解详情")}
-							</a>
-						</Button>
-					</Flex>
+								<Delete16Regular />
+								{t("metadataDialog.clear", "清空")}
+							</Button>
+							<Button asChild variant="soft">
+								<a
+									target="_blank"
+									rel="noreferrer"
+									href="https://github.com/amll-dev/amll-ttml-tool/wiki/%E6%AD%8C%E8%AF%8D%E5%85%83%E6%95%B0%E6%8D%AE"
+								>
+									<Info16Regular />
+									{t("metadataDialog.info", "了解详情")}
+								</a>
+							</Button>
+						</Flex>
+					)}
 				</section>
 			</Dialog.Content>
 		</Dialog.Root>
