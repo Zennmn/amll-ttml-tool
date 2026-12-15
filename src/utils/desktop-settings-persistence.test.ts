@@ -1,8 +1,40 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createStore } from "jotai/vanilla";
+import { atomWithStorage } from "jotai/vanilla/utils";
 import { createDesktopSettingsStorage } from "./desktop-settings-persistence";
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test("pronunciation stays off when sync remounts and the desktop app restarts", async () => {
+	const key = "syncPronunciationMode";
+	const saved = new Map<string, string | null>();
+	const legacy = new Map([[key, "original-primary"]]);
+	function launch() {
+		const store = createStore();
+		const mode = atomWithStorage<string | null>(
+			key, null, createStorage(saved, legacy), { getOnInit: true },
+		);
+		return { store, mode, mount: () => store.sub(mode, () => {}) };
+	}
+	const app = launch();
+	const leave = app.mount();
+	await settle();
+	app.store.set(app.mode, "off");
+	leave();
+	const leaveAgain = app.mount();
+	assert.equal(app.store.get(app.mode), "off");
+	await settle();
+	leaveAgain();
+	const restarted = launch();
+	const unmount = restarted.mount();
+	await settle();
+	assert.equal(restarted.store.get(restarted.mode), "off");
+	unmount();
+	const remounted = restarted.mount();
+	assert.equal(restarted.store.get(restarted.mode), "off");
+	remounted();
+});
 
 function createStorage<T>(saved: Map<string, T>, legacy = new Map<string, T>()) {
 	return createDesktopSettingsStorage<T>(

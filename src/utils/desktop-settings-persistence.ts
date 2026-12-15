@@ -30,6 +30,8 @@ export function createDesktopSettingsStorage<T>(
 
 	return {
 		getItem: (key: string, initialValue: T) => {
+			// Jotai reads again on remount, even after native hydration or a write.
+			if (current.has(key)) return current.get(key) as T;
 			const legacy = io.readLegacy(key);
 			return legacy === undefined ? initialValue : legacy;
 		},
