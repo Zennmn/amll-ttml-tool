@@ -12,7 +12,7 @@ import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
-import { translationRemovalDialogAtom } from "$/states/dialogs";
+import { auxiliaryRemovalDialogAtom } from "$/states/dialogs";
 import {
 	lyricLinesAtom,
 	projectIdAtom,
@@ -20,29 +20,42 @@ import {
 } from "$/states/main";
 import type { LyricLine } from "$/types/ttml";
 import { msToTimestamp } from "$/utils/timestamp";
+import { removeRomanizationAtom } from "./editor-state";
+import { hasRomanization } from "./remove-romanization";
 import { removeTranslationsAtom } from "./translation-removal-state";
 
-interface TranslationRow {
+interface RemovalRow {
 	line: LyricLine;
 	lineIndex: number;
 }
 
-function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
+function AuxiliaryRemovalDialogContent({
+	isRomanization,
+	onClose,
+}: {
+	isRomanization: boolean;
+	onClose: () => void;
+}) {
 	const { t } = useTranslation();
 	const lyric = useAtomValue(lyricLinesAtom);
 	const editorSelectedLineIds = useAtomValue(selectedLinesAtom);
-	const applyRemoval = useSetAtom(removeTranslationsAtom);
+	const applyRemoval = useSetAtom(
+		isRomanization ? removeRomanizationAtom : removeTranslationsAtom,
+	);
 
-	const translatedRows = useMemo<TranslationRow[]>(
+	const rows = useMemo<RemovalRow[]>(
 		() =>
-			lyric.lyricLines.flatMap((line, lineIndex) =>
-				line.translatedLyric.trim().length > 0 ? [{ line, lineIndex }] : [],
-			),
-		[lyric.lyricLines],
+			lyric.lyricLines.flatMap((line, lineIndex) => {
+				const hasContent = isRomanization
+					? hasRomanization(line)
+					: line.translatedLyric.trim().length > 0;
+				return hasContent ? [{ line, lineIndex }] : [];
+			}),
+		[lyric.lyricLines, isRomanization],
 	);
 	const availableLineIds = useMemo(
-		() => new Set(translatedRows.map(({ line }) => line.id)),
-		[translatedRows],
+		() => new Set(rows.map(({ line }) => line.id)),
+		[rows],
 	);
 	const [selectedLineIds, setSelectedLineIds] = useState<Set<string>>(() => {
 		return new Set(
@@ -55,8 +68,7 @@ function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
 		[availableLineIds, selectedLineIds],
 	);
 	const selectedCount = selectedIds.size;
-	const allSelected =
-		translatedRows.length > 0 && selectedCount === translatedRows.length;
+	const allSelected = rows.length > 0 && selectedCount === rows.length;
 
 	const toggleLine = (lineId: string, checked: boolean) => {
 		setSelectedLineIds((previous) => {
@@ -69,19 +81,28 @@ function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
 
 	const handleApply = () => {
 		if (selectedCount === 0) return;
-		const result = applyRemoval(new Set(selectedIds));
+		const result = applyRemoval(selectedIds);
 		onClose();
 		if (result.changed) {
+			const count = result.removedLines;
 			toast.success(
-				t(
-					"translationRemoval.applied",
-					"已移除 {count} 行翻译，可用 Ctrl+Z 撤销。",
-					{ count: result.removedLines },
-				),
+				isRomanization
+					? t(
+							"romanizationRemoval.applied",
+							"已移除 {count} 行音译，可用 Ctrl+Z 撤销。",
+							{ count },
+						)
+					: t(
+							"translationRemoval.applied",
+							"已移除 {count} 行翻译，可用 Ctrl+Z 撤销。",
+							{ count },
+						),
 			);
 		} else {
 			toast.info(
-				t("translationRemoval.noChanges", "所选歌词没有可移除的翻译。"),
+				isRomanization
+					? t("romanizationRemoval.noChanges", "所选歌词没有可移除的音译。")
+					: t("translationRemoval.noChanges", "所选歌词没有可移除的翻译。"),
 			);
 		}
 	};
@@ -90,31 +111,38 @@ function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
 		<Dialog.Root open onOpenChange={(open) => !open && onClose()}>
 			<Dialog.Content maxWidth="720px">
 				<Dialog.Title>
-					{t("translationRemoval.title", "批量去除翻译")}
+					{isRomanization
+						? t("romanizationRemoval.title", "批量去除音译")
+						: t("translationRemoval.title", "批量去除翻译")}
 				</Dialog.Title>
 				<Dialog.Description size="2" color="gray" mb="4">
-					{t(
-						"translationRemoval.description",
-						"选择要移除翻译的歌词行。打开时会勾选编辑器中已有翻译的选中行；应用后可用 Ctrl+Z 撤销。",
-					)}
+					{isRomanization
+						? t(
+								"romanizationRemoval.description",
+								"移除所选行的逐句和逐字音译。打开时会勾选编辑器中已有音译的选中行，应用后可用 Ctrl+Z 撤销。",
+							)
+						: t(
+								"translationRemoval.description",
+								"选择要移除翻译的歌词行。打开时会勾选编辑器中已有翻译的选中行；应用后可用 Ctrl+Z 撤销。",
+							)}
 				</Dialog.Description>
 
 				<Flex align="center" justify="between" gap="3" mb="2" wrap="wrap">
 					<Text size="2" weight="bold">
-						{t("translationRemoval.available", "有翻译的歌词（{count}）", {
-							count: translatedRows.length,
-						})}
+						{isRomanization
+							? t("romanizationRemoval.available", "有音译的歌词（{count}）", {
+									count: rows.length,
+								})
+							: t("translationRemoval.available", "有翻译的歌词（{count}）", {
+									count: rows.length,
+								})}
 					</Text>
 					<Flex gap="2">
 						<Button
 							size="1"
 							variant="soft"
-							disabled={translatedRows.length === 0 || allSelected}
-							onClick={() =>
-								setSelectedLineIds(
-									new Set(translatedRows.map(({ line }) => line.id)),
-								)
-							}
+							disabled={rows.length === 0 || allSelected}
+							onClick={() => setSelectedLineIds(new Set(availableLineIds))}
 						>
 							{t("translationRemoval.selectAll", "全选")}
 						</Button>
@@ -130,16 +158,22 @@ function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
 					</Flex>
 				</Flex>
 
-				{translatedRows.length === 0 ? (
+				{rows.length === 0 ? (
 					<Callout.Root size="1" color="gray">
 						<Callout.Text>
-							{t("translationRemoval.empty", "当前歌词没有可移除的翻译。")}
+							{isRomanization
+								? t("romanizationRemoval.empty", "当前歌词没有可移除的音译。")
+								: t("translationRemoval.empty", "当前歌词没有可移除的翻译。")}
 						</Callout.Text>
 					</Callout.Root>
 				) : (
 					<Box
 						role="group"
-						aria-label={t("translationRemoval.listLabel", "包含翻译的歌词行")}
+						aria-label={
+							isRomanization
+								? t("romanizationRemoval.listLabel", "包含音译的歌词行")
+								: t("translationRemoval.listLabel", "包含翻译的歌词行")
+						}
 						style={{
 							maxHeight: "min(52vh, 420px)",
 							overflowY: "auto",
@@ -147,11 +181,32 @@ function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
 							borderRadius: "var(--radius-3)",
 						}}
 					>
-						{translatedRows.map(({ line, lineIndex }) => {
-							const checkboxId = `translation-removal-${line.id}`;
+						{rows.map(({ line, lineIndex }) => {
+							const checkboxId = `auxiliary-removal-${line.id}`;
 							const checked = selectedIds.has(line.id);
 							const original = line.words.map((word) => word.word).join("");
 							const hasOriginal = original.trim().length > 0;
+							const previews = isRomanization
+								? [
+										{
+											label: t(
+												"romanizationRemoval.lineRomanization",
+												"逐句音译",
+											),
+											text: line.romanLyric,
+										},
+										{
+											label: t(
+												"romanizationRemoval.wordRomanization",
+												"逐字音译",
+											),
+											text: line.words
+												.map((word) => word.romanWord)
+												.filter(Boolean)
+												.join(" "),
+										},
+									]
+								: [{ label: "", text: line.translatedLyric }];
 							return (
 								<Box
 									key={line.id}
@@ -166,11 +221,23 @@ function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
 										<Checkbox
 											id={checkboxId}
 											checked={checked}
-											aria-label={t(
-												"translationRemoval.selectLine",
-												"选择第 {line} 行翻译",
-												{ line: lineIndex + 1 },
-											)}
+											aria-label={
+												isRomanization
+													? t(
+															"romanizationRemoval.selectLine",
+															"选择第 {line} 行音译",
+															{
+																line: lineIndex + 1,
+															},
+														)
+													: t(
+															"translationRemoval.selectLine",
+															"选择第 {line} 行翻译",
+															{
+																line: lineIndex + 1,
+															},
+														)
+											}
 											onCheckedChange={(value) =>
 												toggleLine(line.id, value === true)
 											}
@@ -199,7 +266,7 @@ function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
 														{t("translationRemoval.lineTag.duet", "对唱")}
 													</Badge>
 												)}
-												{!hasOriginal && (
+												{!hasOriginal && !isRomanization && (
 													<Badge size="1" variant="soft" color="amber">
 														{t(
 															"translationRemoval.lineTag.translationOnly",
@@ -222,18 +289,29 @@ function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
 													? original
 													: t("translationRemoval.noOriginal", "（无原文）")}
 											</Text>
-											<Text
-												as="p"
-												size="2"
-												color="gray"
-												style={{
-													margin: "2px 0 0",
-													whiteSpace: "pre-wrap",
-													wordBreak: "break-word",
-												}}
-											>
-												{line.translatedLyric}
-											</Text>
+											{previews.map(
+												({ label, text }) =>
+													text && (
+														<Text
+															key={label}
+															as="p"
+															size="2"
+															color="gray"
+															style={{
+																margin: "2px 0 0",
+																whiteSpace: "pre-wrap",
+																wordBreak: "break-word",
+															}}
+														>
+															{label && (
+																<Text weight="medium" mr="2">
+																	{label}
+																</Text>
+															)}
+															{text}
+														</Text>
+													),
+											)}
 										</Box>
 									</Flex>
 								</Box>
@@ -253,9 +331,21 @@ function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
 						disabled={selectedCount === 0}
 						onClick={handleApply}
 					>
-						{t("translationRemoval.removeSelected", "移除所选翻译（{count}）", {
-							count: selectedCount,
-						})}
+						{isRomanization
+							? t(
+									"romanizationRemoval.removeSelected",
+									"移除所选音译（{count}）",
+									{
+										count: selectedCount,
+									},
+								)
+							: t(
+									"translationRemoval.removeSelected",
+									"移除所选翻译（{count}）",
+									{
+										count: selectedCount,
+									},
+								)}
 					</Button>
 				</Flex>
 			</Dialog.Content>
@@ -263,14 +353,15 @@ function TranslationRemovalDialogContent({ onClose }: { onClose: () => void }) {
 	);
 }
 
-export function TranslationRemovalDialog() {
-	const [open, setOpen] = useAtom(translationRemovalDialogAtom);
+export function AuxiliaryRemovalDialog() {
+	const [mode, setMode] = useAtom(auxiliaryRemovalDialogAtom);
 	const projectId = useAtomValue(projectIdAtom);
-	if (!open) return null;
+	if (!mode) return null;
 	return (
-		<TranslationRemovalDialogContent
-			key={projectId}
-			onClose={() => setOpen(false)}
+		<AuxiliaryRemovalDialogContent
+			key={`${projectId}-${mode}`}
+			isRomanization={mode === "romanization"}
+			onClose={() => setMode(null)}
 		/>
 	);
 }

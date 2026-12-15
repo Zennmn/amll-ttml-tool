@@ -46,7 +46,7 @@ export interface LyricLine {
 export interface Agent {
 	id: string;
 	name?: string;
-	type_?: string;
+	type?: string;
 }
 
 export type PlatformId =
@@ -76,6 +76,7 @@ export interface TTMLResult {
 }
 
 export interface GeneratorConfig {
+	untimed?: boolean;
 	useAppleFormatRules: boolean;
 	format: boolean;
 	lineTiming: boolean;

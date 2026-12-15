@@ -19,6 +19,7 @@ import {
 	getDefaultAppleMusicFields,
 	mergeAppleMusicMetadata,
 	parseAppleMusicCatalogResponse,
+	parseAppleMusicLookupResponse,
 } from "./apple-music-metadata";
 import { importAppleMusicMetadataAtom } from "./apple-music-metadata-state";
 
@@ -145,6 +146,90 @@ test("catalog composer splitting preserves single names, unspaced ampersands and
 		["Simon & Garfunkel", ["Simon", "Garfunkel"]],
 	] as const)
 		assert.deepEqual(parseSongwriters(composerName), expected);
+});
+
+const cast = [
+	"Mai Sakurajima(CV:Asami Seto)",
+	"Tomoe Koga(CV:Nao Toyama)",
+	"Rio Futaba(CV:Atsumi Tanezaki)",
+	"Nodoka Toyohama(CV:Maaya Uchida)",
+	"Kaede Azusagawa(CV:Yurika Kubo)",
+	"Shoko Makinohara(CV:Inori Minase)",
+];
+
+test("both Apple import routes separate cast display credits without dropping the CV", () => {
+	const artistName = cast.join(", ");
+	const plain = parseAppleMusicLookupResponse(
+		{ ...basic, results: [{ ...basic.results[0], artistName }] },
+		link,
+	);
+	const enhanced = parseAppleMusicCatalogResponse(
+		{
+			data: [{ ...catalog.data[0], attributes: { ...attributes, artistName } }],
+		},
+		link,
+	);
+	assert.deepEqual(value(plain.metadata, "artists"), cast);
+	assert.deepEqual(value(enhanced.metadata, "artists"), cast);
+});
+
+const structuredCredits = {
+	artists: {
+		data: ["Earth, Wind & Fire", "Guest Artist"].map((name) => ({
+			type: "artists",
+			attributes: { name },
+		})),
+	},
+	composers: {
+		data: ["Harry Connick, Jr.", "花子（Hanako, Jr.）"].map((name) => ({
+			type: "composers",
+			attributes: { name },
+		})),
+	},
+};
+
+test("complete structured credits preserve punctuation and incomplete lists fall back to display credits", () => {
+	const song = {
+		...catalog.data[0],
+		attributes: {
+			...attributes,
+			artistName: "Earth, Wind & Fire & Guest Artist",
+			composerName: "花子（Hanako, Jr.）、Harry Connick, Jr.",
+		},
+		relationships: structuredCredits,
+	};
+	const parsed = parseAppleMusicCatalogResponse({ data: [song] }, link);
+	assert.deepEqual(value(parsed.metadata, "artists"), [
+		"Earth, Wind & Fire",
+		"Guest Artist",
+	]);
+	assert.deepEqual(value(parsed.metadata, "songwriter"), [
+		"Harry Connick, Jr.",
+		"花子（Hanako, Jr.）",
+	]);
+	assert.equal(parsed.unsplitComposerCredit, undefined);
+	const fallback = parseAppleMusicCatalogResponse(
+		{
+			data: [
+				{
+					...song,
+					relationships: {
+						artists: { ...structuredCredits.artists, next: "/next" },
+						composers: { data: [{ type: "composers" }] },
+					},
+				},
+			],
+		},
+		link,
+	);
+	assert.deepEqual(value(fallback.metadata, "artists"), [
+		song.attributes.artistName,
+	]);
+	assert.deepEqual(value(fallback.metadata, "songwriter"), [
+		"花子（Hanako, Jr.）",
+		"Harry Connick, Jr.",
+	]);
+	assert.equal(fallback.unsplitComposerCredit, song.attributes.composerName);
 });
 
 test("missing or malformed optional catalog attributes never clear existing ISRC or credits", () => {
@@ -503,7 +588,7 @@ test("six-field import uses one undo step and keeps current lyrics, selections a
 	}
 });
 
-test("ISRC and composer imports survive both bundled Apple and AMLL TTML export formats", async () => {
+test("ISRC and separate artist and composer credits survive both bundled TTML export formats", async () => {
 	const bindings = await import(
 		"../../ttml-processor/wasm/ttml_processor_wasm_bg.js"
 	);
@@ -518,7 +603,10 @@ test("ISRC and composer imports survive both bundled Apple and AMLL TTML export 
 	});
 	bindings.__wbg_set_wasm(instance.exports);
 	(instance.exports.__wbindgen_start as () => void)();
-	const preview = parseAppleMusicCatalogResponse(catalog, link);
+	const preview = parseAppleMusicCatalogResponse(
+		{ data: [{ ...catalog.data[0], relationships: structuredCredits }] },
+		link,
+	);
 	const lyric: TTMLLyric = {
 		metadata: preview.metadata,
 		lyricLines: [
@@ -541,10 +629,14 @@ test("ISRC and composer imports survive both bundled Apple and AMLL TTML export 
 		const restored = bindings.ttmlToAmll(generated.data, undefined);
 		assert.equal(restored.success, true, JSON.stringify(restored));
 		assert.deepEqual(value(restored.data.metadata, "isrc"), ["JPU902100426"]);
+		assert.deepEqual(value(restored.data.metadata, "artists"), [
+			"Earth, Wind & Fire",
+			"Guest Artist",
+		]);
 		assert.deepEqual(
 			value(restored.data.metadata, "songwriters") ??
 				value(restored.data.metadata, "songwriter"),
-			["Shinya Ishihara"],
+			["Harry Connick, Jr.", "花子（Hanako, Jr.）"],
 		);
 	}
 });

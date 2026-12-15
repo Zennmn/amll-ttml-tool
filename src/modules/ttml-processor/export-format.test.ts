@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
+import { removeRomanization } from "$/modules/ttml-cleanup/remove-romanization";
+import { newLyricLine, newLyricWord } from "$/types/ttml";
+import { exportAmStructure, importAmStructure } from "./am-structure";
 import { normalizeTtmlExport } from "./export-format";
 import type { AmllLyricResult, TTMLResult } from "./types";
 
@@ -46,6 +49,126 @@ function rootOf(xml: string) {
 	assert.ok(root);
 	return root;
 }
+
+test("song parts and named agents survive the real TTML generator alongside timing and backing vocals", async () => {
+	const wasm = await loadWasm();
+	const source = fixture(
+		[
+			'<div itunes:song-part="Verse"><p begin="1.000" end="3.000" ttm:agent="v2"><span begin="1.000" end="2.000">Lead</span><span ttm:role="x-bg" begin="2.000" end="3.000"><span begin="2.000" end="3.000">(Echo)</span></span></p><p begin="3.000" end="4.000" ttm:agent="v3"><span begin="3.000" end="4.000">Answer</span></p></div>',
+			'<div itunes:song-part="Chorus"><p begin="4.000" end="5.000" ttm:agent="v3"><span begin="4.000" end="5.000">Together</span></p></div>',
+			'<div><p begin="5.000" end="6.000"><span begin="5.000" end="6.000">Outro</span></p></div>',
+		].join(""),
+		'xml:lang="ja"',
+		'<ttm:agent type="person" xml:id="v2"><ttm:name>A &amp; B</ttm:name></ttm:agent><ttm:agent type="group" xml:id="v3"/>',
+	);
+	const parsed = wasm.parseTtml(source) as WasmResult<TTMLResult>;
+	assert.ok(parsed.success);
+	const converted = wasm.ttmlResultToAmll(
+		parsed.data,
+		undefined,
+	) as WasmResult<AmllLyricResult>;
+	assert.ok(converted.success);
+	const imported = importAmStructure(converted.data, parsed.data);
+	assert.deepEqual(
+		imported.lyricLines.map((line) => [line.isBG, line.agent, line.songPart]),
+		[
+			[false, "v2", "Verse"],
+			[true, undefined, undefined],
+			[false, "v3", undefined],
+			[false, "v3", "Chorus"],
+			[false, "", ""],
+		],
+	);
+	assert.deepEqual(imported.agents, [
+		{ id: "v2", name: "A & B", type: "person" },
+		{ id: "v3", type: "group" },
+	]);
+	const structured = wasm.amllToTtmlResult(
+		imported,
+		undefined,
+	) as WasmResult<TTMLResult>;
+	assert.ok(structured.success);
+	assert.ok(exportAmStructure(structured.data, imported));
+	const generated = wasm.generateTtml(structured.data, {
+		lineTiming: false,
+		useAppleFormatRules: true,
+	}) as WasmResult<string>;
+	assert.ok(generated.success);
+	const normalized = normalizeTtmlExport(generated.data, {
+		lineTiming: false,
+		language: "ja",
+	});
+	const reopened = wasm.parseTtml(normalized) as WasmResult<TTMLResult>;
+	assert.ok(reopened.success);
+	assert.deepEqual(
+		[...(reopened.data.metadata.agents ?? [])],
+		[...(parsed.data.metadata.agents ?? [])],
+	);
+	assert.deepEqual(
+		reopened.data.lines.map((line) => [
+			line.agentId,
+			line.songPart,
+			line.startTime,
+			line.endTime,
+			!!line.backgroundVocal,
+		]),
+		parsed.data.lines.map((line) => [
+			line.agentId,
+			line.songPart,
+			line.startTime,
+			line.endTime,
+			!!line.backgroundVocal,
+		]),
+	);
+	assert.equal(rootOf(normalized).getElementsByTagNameNS(TT, "div").length, 3);
+});
+
+test("an unassigned duet does not overwrite a real v2 singer", async () => {
+	const wasm = await loadWasm();
+	const lyric: AmllLyricResult = {
+		metadata: [],
+		agents: [{ id: "v2", type: "person", name: "Lead" }],
+		lyricLines: ["v2", undefined].map((agent, index) => ({
+			agent,
+			isDuet: index === 1,
+			isBG: false,
+			translatedLyric: "",
+			romanLyric: "",
+			startTime: index * 1000,
+			endTime: (index + 1) * 1000,
+			words: [
+				{
+					word: index === 0 ? "Lead" : "Duet",
+					startTime: index * 1000,
+					endTime: (index + 1) * 1000,
+				},
+			],
+		})),
+	};
+	const structured = wasm.amllToTtmlResult(
+		lyric,
+		undefined,
+	) as WasmResult<TTMLResult>;
+	assert.ok(structured.success);
+	assert.ok(exportAmStructure(structured.data, lyric));
+	assert.deepEqual(
+		structured.data.metadata.agents?.get("v2"),
+		lyric.agents?.[0],
+	);
+	assert.equal(
+		structured.data.metadata.agents?.get("amll-duet")?.type,
+		"other",
+	);
+	const converted = wasm.ttmlResultToAmll(
+		structured.data,
+		undefined,
+	) as WasmResult<AmllLyricResult>;
+	assert.ok(converted.success);
+	assert.deepEqual(
+		converted.data.lyricLines.map((line) => line.isDuet),
+		[false, true],
+	);
+});
 
 test("word exports include a namespaced Word declaration and UTF-8 XML header", () => {
 	const xml = normalizeTtmlExport(fixture(), { lineTiming: false });
@@ -340,5 +463,49 @@ test("unknown original languages fill only unlabeled tracks and preserve explici
 			normalizeTtmlExport(exported, { lineTiming: false, language }),
 			exported,
 		);
+	}
+});
+
+test("batch removal exports selected lines without romanization in AMLL and Apple TTML", async () => {
+	const wasm = await loadWasm();
+	const lines = ["君", "僕"].map((word, index) => {
+		const startTime = 1000 + index * 1000;
+		const endTime = startTime + 1000;
+		const romanization = index === 0 ? "kimi" : "boku";
+		return {
+			...newLyricLine(),
+			startTime,
+			endTime,
+			translatedLyric: index === 0 ? "你" : "我",
+			romanLyric: romanization,
+			words: [
+				{
+					...newLyricWord(),
+					word,
+					startTime,
+					endTime,
+					romanWord: romanization,
+				},
+			],
+		};
+	});
+	const { lyric } = removeRomanization(
+		{ lyricLines: lines, metadata: [] },
+		new Set([lines[0].id]),
+	);
+	for (const useAppleFormatRules of [false, true]) {
+		for (const lineTiming of [false, true]) {
+			const generated = wasm.amllToTtml(lyric, undefined, {
+				useAppleFormatRules,
+				lineTiming,
+			}) as WasmResult<string>;
+			assert.ok(generated.success);
+			const parsed = wasm.parseTtml(generated.data) as WasmResult<TTMLResult>;
+			assert.ok(parsed.success);
+			const [removed, kept] = parsed.data.lines;
+			assert.equal(removed.romanizations?.length ?? 0, 0);
+			assert.equal(removed.translations?.length, 1);
+			assert.equal(kept.romanizations?.length, 1);
+		}
 	}
 });

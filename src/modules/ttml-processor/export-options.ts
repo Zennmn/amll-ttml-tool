@@ -1,4 +1,4 @@
-export type TtmlTimingMode = "auto" | "word" | "line";
+export type TtmlTimingMode = "auto" | "word" | "line" | "none";
 
 /** An empty value follows the imported document's original language. */
 export function normalizeTtmlLanguage(value: string): string | undefined {

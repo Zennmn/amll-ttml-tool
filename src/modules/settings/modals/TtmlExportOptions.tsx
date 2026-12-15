@@ -62,6 +62,9 @@ export const TtmlExportOptions = () => {
 							<Select.Item value="line">
 								{t("settings.common.ttmlTimingLine", "逐行（Line）")}
 							</Select.Item>
+							<Select.Item value="none">
+								{t("settings.common.ttmlTimingNone", "无时间轴")}
+							</Select.Item>
 						</Select.Content>
 					</Select.Root>
 				}

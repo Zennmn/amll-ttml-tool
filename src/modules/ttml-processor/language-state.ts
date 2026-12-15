@@ -18,7 +18,10 @@ export const ttmlLanguageAtom = atom(
 		const selection = get(languageSelectionAtom);
 		return selection?.projectId === get(projectIdAtom)
 			? selection.language
-			: "auto";
+			: get(lyricLinesAtom).apple?.timing &&
+					getAmllSourceLanguage(get(lyricLinesAtom))
+				? ""
+				: "auto";
 	},
 	(get, set, language: string) => {
 		set(languageSelectionAtom, { projectId: get(projectIdAtom), language });

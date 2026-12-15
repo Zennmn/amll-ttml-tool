@@ -1,3 +1,8 @@
+import type {
+	AppleDocument,
+	AppleLine,
+	Attrs,
+} from "$/modules/ttml-processor/apple-model";
 /*
  * Copyright 2023-2025 Steve Xiao (stevexmh@qq.com) and contributors.
  *
@@ -21,9 +26,19 @@ export interface TTMLMetadata {
 	error?: boolean;
 }
 
+export interface TTMLAgent {
+	artistId?: string;
+	attrs?: Attrs;
+	id: string;
+	name?: string;
+	type?: string;
+}
+
 export interface TTMLLyric {
 	metadata: TTMLMetadata[];
 	lyricLines: LyricLine[];
+	agents?: TTMLAgent[];
+	apple?: AppleDocument;
 }
 
 export interface LyricWordBase {
@@ -39,6 +54,8 @@ export interface LyricWord extends AMLLLyricWord {
 	startTime: number;
 	endTime: number;
 	word: string;
+	agent?: string;
+	attrs?: Attrs;
 	obscene: boolean;
 	emptyBeat: number;
 	romanWarning?: boolean;
@@ -66,6 +83,11 @@ export interface LyricLine extends AMLLLyricLine {
 	startTime: number;
 	endTime: number;
 	ignoreSync: boolean;
+	/** The assigned TTML agent. Empty means explicitly unassigned; undefined uses legacy duet behavior. */
+	agent?: string;
+	apple?: AppleLine;
+	/** Starts a new TTML song part at this line. */
+	songPart?: string;
 	/**
 	 * @description 用于记录时间链接前的原始时间值，便于取消链接时恢复
 	 */

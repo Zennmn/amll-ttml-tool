@@ -80,7 +80,7 @@ export function formatTimeline(
 		const key = JSON.stringify([
 			line.startTime,
 			line.isBG,
-			line.isDuet,
+			line.agent || line.isDuet,
 			line.ignoreSync,
 			line.isBG ? entry.owner : "",
 		]);

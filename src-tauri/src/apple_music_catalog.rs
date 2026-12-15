@@ -12,6 +12,7 @@ const CATALOG_ORIGIN: &str = "https://amp-api.music.apple.com";
 const PAGE_MAX_BYTES: usize = 1024 * 1024;
 const SCRIPT_MAX_BYTES: usize = 12 * 1024 * 1024;
 const CATALOG_MAX_BYTES: usize = 512 * 1024;
+const CATALOG_INCLUDE: &str = "artists,composers";
 const MAX_SAFE_SONG_ID: u64 = 9_007_199_254_740_991;
 const MAX_ASSETS: usize = 8;
 const MAX_PAGE_REDIRECTS: usize = 2;
@@ -81,10 +82,20 @@ impl Endpoints {
             .map_err(|_| LookupError::invalid_response())
     }
 
-    fn catalog_url(&self, storefront: &str, song_id: &str) -> Result<Url, LookupError> {
-        self.catalog
+    fn catalog_url(
+        &self,
+        storefront: &str,
+        song_id: &str,
+        include: Option<&str>,
+    ) -> Result<Url, LookupError> {
+        let mut url = self
+            .catalog
             .join(&format!("/v1/catalog/{storefront}/songs/{song_id}"))
-            .map_err(|_| LookupError::invalid_response())
+            .map_err(|_| LookupError::invalid_response())?;
+        if let Some(include) = include {
+            url.set_query(Some(&format!("include={include}")));
+        }
+        Ok(url)
     }
 }
 
@@ -400,7 +411,28 @@ async fn request_catalog(
     song_id: &str,
     token: &str,
 ) -> Result<LookupResponse, LookupError> {
-    let url = endpoints.catalog_url(storefront, song_id)?;
+    let response = send_catalog_request(
+        client,
+        endpoints.catalog_url(storefront, song_id, Some(CATALOG_INCLUDE))?,
+        token,
+    )
+    .await?;
+    if !is_include_rejection(response.status) {
+        return Ok(response);
+    }
+    send_catalog_request(
+        client,
+        endpoints.catalog_url(storefront, song_id, None)?,
+        token,
+    )
+    .await
+}
+
+async fn send_catalog_request(
+    client: &Client,
+    url: Url,
+    token: &str,
+) -> Result<LookupResponse, LookupError> {
     let response = client
         .get(url)
         .header(header::ACCEPT, "application/json")
@@ -468,6 +500,11 @@ fn request_error_code(error: reqwest::Error) -> LookupError {
 
 fn is_auth_status(status: u16) -> bool {
     status == StatusCode::UNAUTHORIZED.as_u16() || status == StatusCode::FORBIDDEN.as_u16()
+}
+
+fn is_include_rejection(status: u16) -> bool {
+    status == StatusCode::BAD_REQUEST.as_u16()
+        || status == StatusCode::UNPROCESSABLE_ENTITY.as_u16()
 }
 
 fn catalog_contains_exact_song(body: &str, song_id: &str) -> bool {
@@ -881,6 +918,14 @@ mod tests {
         format!("{header}.{payload}.{signature}", signature = "c2ln")
     }
 
+    fn request_target(request: &str) -> &str {
+        request
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .expect("request target")
+    }
+
     #[test]
     fn validates_safe_song_ids_and_ascii_storefronts() {
         assert!(validate_song_id("1").is_ok());
@@ -1125,8 +1170,73 @@ mod tests {
             "authorization: bearer {}",
             replacement.to_ascii_lowercase()
         )));
+        assert_eq!(
+            request_target(&requests[0]),
+            "/v1/catalog/tr/songs/1555193620?include=artists,composers"
+        );
+        assert_eq!(
+            request_target(&requests[3]),
+            "/v1/catalog/tr/songs/1555193620?include=artists,composers"
+        );
         let cached = block_on(take_usable_cached_token(&session, now)).expect("refreshed cache");
         assert_eq!(cached.value, replacement);
+    }
+
+    fn assert_include_rejection_falls_back(status: &str) {
+        let now = current_unix_seconds().expect("clock after Unix epoch");
+        let token = jwt(now + 3600);
+        let server = TestServer::new(vec![
+            response(status, "application/json", b"{}"),
+            response(
+                "200 OK",
+                "application/json",
+                br#"{"data":[{"id":"1555193620","type":"songs","attributes":{"isrc":"JPU902100426","composerName":"Shinya Ishihara"}}]}"#,
+            ),
+        ]);
+        let session = CatalogSession {
+            tokens: tokio::sync::Mutex::new(TokenState {
+                token: Some(CachedToken {
+                    value: token.clone(),
+                    usable_until: now + 3000,
+                }),
+            }),
+            discovery: tokio::sync::Mutex::new(()),
+        };
+        let result = block_on(lookup_with_session(
+            &test_client(),
+            &server.endpoints(),
+            &session,
+            "1555193620",
+            "tr",
+            now,
+        ))
+        .expect("attribute-only fallback should succeed");
+        assert_eq!(result.status, StatusCode::OK.as_u16());
+        assert!(result.body.contains("JPU902100426"));
+
+        let requests = server.finish();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            request_target(&requests[0]),
+            "/v1/catalog/tr/songs/1555193620?include=artists,composers"
+        );
+        assert_eq!(
+            request_target(&requests[1]),
+            "/v1/catalog/tr/songs/1555193620"
+        );
+        for request in &requests {
+            assert!(request.to_ascii_lowercase().contains(&format!(
+                "authorization: bearer {}",
+                token.to_ascii_lowercase()
+            )));
+        }
+    }
+
+    #[test]
+    fn rejected_include_falls_back_to_attribute_only_once() {
+        for status in ["400 Bad Request", "422 Unprocessable Entity"] {
+            assert_include_rejection_falls_back(status);
+        }
     }
 
     /// Run explicitly with:

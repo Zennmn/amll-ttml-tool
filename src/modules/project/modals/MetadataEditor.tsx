@@ -35,7 +35,9 @@ import { metadataEditorDialogAtom } from "$/states/dialogs.ts";
 import { lyricLinesAtom, projectIdAtom } from "$/states/main.ts";
 import type { TTMLLyric, TTMLMetadata } from "$/types/ttml";
 import { importAppleMusicMetadataAtom } from "../logic/apple-music-metadata-state";
+import { creditLines, isCreditField } from "../logic/credit-names";
 import { AppleMusicMetadataImport } from "./AppleMusicMetadataImport";
+import { CreditSplitButton } from "./CreditSplitButton";
 import styles from "./MetadataEditor.module.css";
 import {
 	AppleMusicIcon,
@@ -90,6 +92,7 @@ const MetadataItemEditor = memo(
 		const [dragInputIndex, setDragInputIndex] = useState<number | null>(null);
 		const values = entry?.value ?? [];
 		const validation = option.validation;
+		const isCredit = isCreditField(option.value);
 
 		useEffect(() => {
 			if (focusIndex === null) return;
@@ -138,6 +141,15 @@ const MetadataItemEditor = memo(
 			[editEntry, values.length],
 		);
 
+		const splitValue = (index: number, original: string, parts: string[]) => {
+			editEntry((metadata) => {
+				if (metadata.value[index] === original) {
+					metadata.value.splice(index, 1, ...parts);
+				}
+			});
+			setFocusIndex(index);
+		};
+
 		const removeValue = useCallback(
 			(index: number) => {
 				setLyricLines((prev) => {
@@ -157,7 +169,7 @@ const MetadataItemEditor = memo(
 
 		const appendDroppedValues = useCallback(
 			(text: string) => {
-				const parts = splitDroppedValues(text);
+				const parts = isCredit ? creditLines(text) : splitDroppedValues(text);
 				if (parts.length === 0) return;
 
 				editEntry((metadata) => {
@@ -185,7 +197,7 @@ const MetadataItemEditor = memo(
 					}
 				});
 			},
-			[editEntry],
+			[editEntry, isCredit],
 		);
 
 		const rowHasError = validation
@@ -254,6 +266,21 @@ const MetadataItemEditor = memo(
 										dragInputIndex === index ? styles.dragOverInput : ""
 									}`}
 									onChange={(e) => updateValue(index, e.currentTarget.value)}
+									onPaste={(e) => {
+										if (!isCredit) return;
+										const input = e.currentTarget;
+										if (
+											input.selectionStart !== 0 ||
+											input.selectionEnd !== value.length
+										)
+											return;
+										const parts = creditLines(
+											e.clipboardData.getData("text/plain"),
+										);
+										if (parts.length < 2) return;
+										e.preventDefault();
+										splitValue(index, value, parts);
+									}}
 									onKeyDown={(e) => {
 										if (e.key === "Enter") {
 											e.preventDefault();
@@ -281,7 +308,9 @@ const MetadataItemEditor = memo(
 										setDragInputIndex(null);
 										setIsDraggingCategory(false);
 										const text = e.dataTransfer.getData("text");
-										if (text) updateValue(index, text);
+										const parts = isCredit ? creditLines(text) : [];
+										if (parts.length > 1) splitValue(index, value, parts);
+										else if (text) updateValue(index, parts[0] ?? text);
 									}}
 									variant={hasAnyError ? "soft" : "surface"}
 									color={
@@ -294,6 +323,12 @@ const MetadataItemEditor = memo(
 												: undefined
 									}
 								/>
+								{isCredit && (
+									<CreditSplitButton
+										value={value}
+										onSplit={(parts) => splitValue(index, value, parts)}
+									/>
+								)}
 								{option.isLinkable && (
 									<IconButton
 										disabled={!isButtonEnabled}
@@ -391,25 +426,11 @@ export const MetadataEditor = () => {
 				label: t("metadataDialog.builtinOptions.artists", "歌曲的艺术家"),
 				value: "artists",
 				icon: <Person16Regular />,
-				validation: {
-					verifier: (value: string) => !/^.+[,;&，；、].+$/.test(value),
-					message: t(
-						"metadataDialog.builtinOptions.artistsInvalidMsg",
-						"如果有多个艺术家，请多次添加该键值，避免使用分隔符",
-					),
-				},
 			},
 			{
 				label: t("metadataDialog.builtinOptions.songwriter", "词曲作者"),
 				value: "songwriter",
 				icon: <Person16Regular />,
-				validation: {
-					verifier: (value: string) => !/^.+[,;&，；、].+$/.test(value),
-					message: t(
-						"metadataDialog.builtinOptions.songwriterInvalidMsg",
-						"如果有多个词曲作者，请多次添加该键值，避免使用分隔符",
-					),
-				},
 			},
 			{
 				label: t("metadataDialog.builtinOptions.album", "歌曲的专辑名"),

@@ -80,6 +80,8 @@ function validateTtmlContent(content: unknown): asserts content is string {
 
 function normalizeAmllLyricResult(amllResult: AmllLyricResult): TTMLLyric {
 	return {
+		agents: amllResult.agents,
+		apple: amllResult.apple,
 		metadata: amllResult.metadata.map((meta) => ({
 			...meta,
 			value: [...meta.value],

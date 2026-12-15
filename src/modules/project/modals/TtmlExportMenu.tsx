@@ -43,12 +43,14 @@ export const TtmlExportMenu = () => {
 	const setLanguageDialogOpen = useSetAtom(ttmlLanguageDialogAtom);
 
 	const timingLabels: Record<TtmlTimingMode, string> = {
+		none: t("settings.common.ttmlTimingNone", "无时间轴"),
 		auto: t("settings.common.ttmlTimingAuto", "自动"),
 		word: t("settings.common.ttmlTimingWord", "逐词（Word）"),
 		line: t("settings.common.ttmlTimingLine", "逐行（Line）"),
 	};
 	const conciseTimingLabels: Record<TtmlTimingMode, string> = {
 		auto: timingLabels.auto,
+		none: timingLabels.none,
 		word: timingLabels.word.replace(/\s*[（(].*$/u, ""),
 		line: timingLabels.line.replace(/\s*[（(].*$/u, ""),
 	};
@@ -76,6 +78,9 @@ export const TtmlExportMenu = () => {
 						</DropdownMenu.RadioItem>
 						<DropdownMenu.RadioItem value="line">
 							{timingLabels.line}
+						</DropdownMenu.RadioItem>
+						<DropdownMenu.RadioItem value="none">
+							{timingLabels.none}
 						</DropdownMenu.RadioItem>
 					</DropdownMenu.RadioGroup>
 				</DropdownMenu.SubContent>

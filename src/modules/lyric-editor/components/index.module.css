@@ -388,6 +388,101 @@
 	transform: translateY(-50%) rotate(-135deg) scaleX(1);
 }
 
+.lineAgent {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.15em;
+	max-width: 5.5em;
+	margin-top: var(--space-1);
+	padding: 0.05em 0.45em;
+	border: 1px solid var(--accent-a5);
+	border-radius: 999px;
+	background-color: var(--accent-a3);
+	color: var(--accent-11);
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1.35;
+	letter-spacing: 0.01em;
+	white-space: nowrap;
+	user-select: none;
+
+	&.inherited {
+		border-style: dashed;
+		border-color: var(--gray-a6);
+		background-color: transparent;
+		color: var(--gray-11);
+		opacity: 0.8;
+	}
+
+	&.unassigned {
+		border-style: dashed;
+		border-color: var(--gray-a5);
+		background-color: transparent;
+		color: var(--gray-10);
+		font-weight: 400;
+		opacity: 0.7;
+	}
+}
+
+.lineAgentText {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.lineAgentInheritedMark {
+	flex: none;
+	font-size: 0.9em;
+	line-height: 1;
+	opacity: 0.85;
+}
+
+.songPartMarker {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	margin: var(--space-3) var(--space-2) 0;
+	color: var(--gray-11);
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1.35;
+	letter-spacing: 0.02em;
+	pointer-events: none;
+	user-select: none;
+}
+
+.songPartMarker::before {
+	content: "";
+	flex: none;
+	width: 0.4em;
+	height: 0.4em;
+	border-radius: 999px;
+	background-color: var(--accent-8);
+	opacity: 0.7;
+}
+
+.songPartMarker::after {
+	content: "";
+	flex: 1 1 auto;
+	height: 1px;
+	background-color: var(--gray-a4);
+}
+
+.songPartLabel {
+	flex: none;
+	color: var(--gray-10);
+}
+
+.songPartText {
+	min-width: 0;
+	max-width: 60%;
+	overflow: hidden;
+	color: var(--gray-12);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .lyricLinesWrapper {
 	position: relative;
 	height: 100%;

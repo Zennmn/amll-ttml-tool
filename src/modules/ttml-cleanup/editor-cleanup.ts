@@ -209,7 +209,12 @@ function backgroundLine(
 	const timed = words.filter(
 		(word) => word.startTime !== 0 || word.endTime !== 0,
 	);
-	const { endTimeLink: _endTimeLink, ...line } = original;
+	const {
+		agent: _agent,
+		endTimeLink: _endTimeLink,
+		songPart: _songPart,
+		...line
+	} = original;
 	return {
 		...line,
 		id: uid(),

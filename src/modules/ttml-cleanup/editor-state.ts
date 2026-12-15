@@ -8,6 +8,7 @@ import {
 import type { CleanupOptions } from "./cleanup";
 import { cleanupEditorLyrics } from "./editor-cleanup";
 import { fillMissingTranslations } from "./fill-translations";
+import { removeRomanization } from "./remove-romanization";
 
 export const applyTtmlCleanupAtom = atom(
 	null,
@@ -32,3 +33,12 @@ export const fillMissingTranslationsAtom = atom(null, (get, set) => {
 	}
 	return result;
 });
+
+export const removeRomanizationAtom = atom(
+	null,
+	(get, set, lineIds: ReadonlySet<string>) => {
+		const result = removeRomanization(get(lyricLinesAtom), lineIds);
+		if (result.changed) set(lyricLinesAtom, result.lyric);
+		return result;
+	},
+);

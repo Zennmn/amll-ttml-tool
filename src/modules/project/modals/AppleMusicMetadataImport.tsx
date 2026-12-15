@@ -31,6 +31,7 @@ import {
 	getDefaultAppleMusicFields,
 } from "../logic/apple-music-metadata";
 import styles from "./AppleMusicMetadataImport.module.css";
+import { CreditSplitButton } from "./CreditSplitButton";
 import { AppleMusicIcon } from "./PlatformIcons";
 
 export interface AppleMusicMetadataImportProps {
@@ -352,6 +353,20 @@ export const AppleMusicMetadataImport = ({
 	const hasComposer =
 		preview !== null &&
 		getMetadataValues(preview.metadata, "songwriter").length > 0;
+	const updateCreditPreview = (
+		field: AppleMusicMetadataField,
+		value: string[],
+	) => {
+		setPreview(
+			(current) =>
+				current && {
+					...current,
+					metadata: current.metadata.map((item) =>
+						item.key === field ? { ...item, value } : item,
+					),
+				},
+		);
+	};
 
 	return (
 		<section className={styles.panel} aria-labelledby={titleId}>
@@ -642,6 +657,42 @@ export const AppleMusicMetadataImport = ({
 														{value}
 													</Text>
 												))}
+												{!isApplying &&
+													incomingValues.length === 1 &&
+													(field === "artists" || field === "songwriter") && (
+														<Flex align="start">
+															<CreditSplitButton
+																value={incomingValues[0]}
+																onSplit={(values) =>
+																	updateCreditPreview(field, values)
+																}
+															/>
+														</Flex>
+													)}
+												{!isApplying &&
+													field === "songwriter" &&
+													incomingValues.length > 1 &&
+													preview.unsplitComposerCredit && (
+														<Flex align="start">
+															<Button
+																type="button"
+																size="1"
+																variant="soft"
+																color="gray"
+																onClick={() => {
+																	if (preview.unsplitComposerCredit)
+																		updateCreditPreview(field, [
+																			preview.unsplitComposerCredit,
+																		]);
+																}}
+															>
+																{t(
+																	"metadataDialog.keepOriginalCredit",
+																	"保留原始署名",
+																)}
+															</Button>
+														</Flex>
+													)}
 											</Flex>
 										) : (
 											<Text size="1" color="gray">

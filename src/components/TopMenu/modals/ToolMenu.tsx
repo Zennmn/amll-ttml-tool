@@ -6,9 +6,9 @@ import { Trans, useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
 import { fillMissingTranslationsAtom } from "$/modules/ttml-cleanup/editor-state.ts";
 import {
+	auxiliaryRemovalDialogAtom,
 	shortSyllableMergeDialogAtom,
 	timelineFormatDialogAtom,
-	translationRemovalDialogAtom,
 	ttmlCleanupDialogAtom,
 } from "$/states/dialogs.ts";
 import { useTopMenuActions } from "../useTopMenuActions";
@@ -24,7 +24,7 @@ const ToolMenuItems = () => {
 	const menu = useTopMenuActions();
 	const setCleanupOpen = useSetAtom(ttmlCleanupDialogAtom);
 	const setTimelineFormatOpen = useSetAtom(timelineFormatDialogAtom);
-	const setTranslationRemovalOpen = useSetAtom(translationRemovalDialogAtom);
+	const setAuxiliaryRemoval = useSetAtom(auxiliaryRemovalDialogAtom);
 	const setShortSyllableMergeOpen = useSetAtom(shortSyllableMergeDialogAtom);
 	const fillMissingTranslations = useSetAtom(fillMissingTranslationsAtom);
 
@@ -33,8 +33,11 @@ const ToolMenuItems = () => {
 			<DropdownMenu.Item onSelect={() => setTimelineFormatOpen(true)}>
 				{t("timelineFormat.menu", "格式化时间轴...")}
 			</DropdownMenu.Item>
-			<DropdownMenu.Item onSelect={() => setTranslationRemovalOpen(true)}>
+			<DropdownMenu.Item onSelect={() => setAuxiliaryRemoval("translation")}>
 				{t("translationRemoval.menu", "批量去除翻译...")}
+			</DropdownMenu.Item>
+			<DropdownMenu.Item onSelect={() => setAuxiliaryRemoval("romanization")}>
+				{t("romanizationRemoval.menu", "批量去除音译...")}
 			</DropdownMenu.Item>
 			<DropdownMenu.Item onSelect={() => setCleanupOpen(true)}>
 				{t("ttmlCleanup.menu", "整理 TTML 歌词...")}

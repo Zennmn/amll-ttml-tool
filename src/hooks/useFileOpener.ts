@@ -154,6 +154,8 @@ export const useFileOpener = () => {
 		(amllResult: AmllLyricResult): TTMLLyric => {
 			return {
 				metadata: amllResult.metadata.map((meta) => ({ ...meta })),
+				agents: amllResult.agents,
+				apple: amllResult.apple,
 				lyricLines: amllResult.lyricLines.map((line) => ({
 					...line,
 					words: line.words.map((word) => ({

@@ -50,6 +50,8 @@ import {
 import { openSidebarTabsAtom, toggleTabAtom } from "$/states/sidebar.ts";
 import { type LyricLine, type LyricWord, newLyricLine } from "$/types/ttml";
 import { msToTimestamp, parseTimespan } from "$/utils/timestamp.ts";
+import { AppleTracks } from "./apple-tracks";
+import { AmTagsRibbon } from "./am-tags";
 import { RibbonFrame, RibbonSection } from "./common";
 
 const MULTIPLE_VALUES = Symbol("multiple-values");
@@ -482,8 +484,19 @@ function CheckboxField<
 	);
 	const currentValue = useAtomValue(currentValueAtom);
 	const isDisabledAtom = useMemo(
-		() => atom((get) => get(itemAtom).size === 0),
-		[itemAtom],
+		() =>
+			atom((get) => {
+				const items = get(itemAtom);
+				return (
+					items.size === 0 ||
+					(!isWordField &&
+						fieldName === "isDuet" &&
+						get(lyricLinesAtom).lyricLines.some(
+							(line) => items.has(line.id) && !!line.agent,
+						))
+				);
+			}),
+		[itemAtom, isWordField, fieldName],
 	);
 	const isDisabled = useAtomValue(isDisabledAtom);
 	const checkboxId = useId();
@@ -516,6 +529,10 @@ function CheckboxField<
 								}
 							} else {
 								if (selectedItems.has(line.id)) {
+									if (fieldName === "isDuet") {
+										if (line.agent) continue;
+										if (line.agent === "") line.agent = undefined;
+									}
 									(line as L)[fieldName] = value as L[F];
 								}
 							}
@@ -778,6 +795,8 @@ export const EditModeRibbonBar: FC = forwardRef<HTMLDivElement>(
 						/>
 					</Grid>
 				</RibbonSection>
+				<AmTagsRibbon />
+				<AppleTracks />
 				<RibbonSection label={t("ribbonBar.editMode.wordTiming", "词时间戳")}>
 					<Grid columns="0fr 1fr" gap="2" gapY="1" flexGrow="1" align="center">
 						<EditField

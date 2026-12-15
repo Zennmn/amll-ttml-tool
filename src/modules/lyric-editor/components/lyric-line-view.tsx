@@ -62,7 +62,12 @@ import {
 	ToolMode,
 	toolModeAtom,
 } from "$/states/main.ts";
-import { type LyricLine, newLyricLine, newLyricWord } from "$/types/ttml.ts";
+import {
+	type LyricLine,
+	newLyricLine,
+	newLyricWord,
+	type TTMLAgent,
+} from "$/types/ttml.ts";
 import { msToTimestamp } from "$/utils/timestamp.ts";
 import { getAlignedSyncRomanization } from "../utils/sync-pronunciation";
 import styles from "./index.module.css";
@@ -99,6 +104,79 @@ const lineDisplayNumbersAtom = atom((get) => {
 	}
 
 	return displayNumbers;
+});
+
+const EMPTY_AGENTS: TTMLAgent[] = [];
+
+const agentsAtom = atom((get) => get(lyricLinesAtom).agents ?? EMPTY_AGENTS);
+
+const agentDirectoryCache = new WeakMap<
+	TTMLAgent[],
+	ReadonlyMap<string, TTMLAgent>
+>();
+
+const getAgentDirectory = (agents: TTMLAgent[]) => {
+	let directory = agentDirectoryCache.get(agents);
+	if (!directory) {
+		directory = new Map(
+			agents
+				.filter((agent) => Boolean(agent?.id))
+				.map((agent) => [agent.id, agent]),
+		);
+		agentDirectoryCache.set(agents, directory);
+	}
+	return directory;
+};
+
+const normalizeAgentId = (value?: string) => value?.trim() ?? "";
+
+const AssignedAgentBadge = memo(({ marker }: { marker: string }) => {
+	const inherited = marker.startsWith("i:");
+	const agentId = marker.slice(2);
+	const agents = useAtomValue(agentsAtom);
+	const { t } = useTranslation();
+	const agent = getAgentDirectory(agents).get(agentId);
+	const name = agent?.name?.trim();
+	const type = agent?.type?.trim();
+	const label = name || agentId;
+	const detail = name && name !== agentId ? `${name} · ${agentId}` : agentId;
+	const title = [
+		detail,
+		type,
+		inherited ? t("lyricLineView.agentInherited", "继承自主行") : "",
+	]
+		.filter(Boolean)
+		.join(" · ");
+
+	return (
+		<span
+			className={classNames(styles.lineAgent, inherited && styles.inherited)}
+			title={title}
+			aria-label={`${t("lyricLineView.agent", "演唱者")}: ${title}`}
+		>
+			{inherited && (
+				<span className={styles.lineAgentInheritedMark} aria-hidden="true">
+					↳
+				</span>
+			)}
+			<span className={styles.lineAgentText}>{label}</span>
+		</span>
+	);
+});
+
+const LineAgentBadge = memo(({ marker }: { marker: string }) => {
+	const { t } = useTranslation();
+	if (marker) return <AssignedAgentBadge marker={marker} />;
+	const label = t("amTags.unassigned", "未分配");
+	return (
+		<span
+			className={classNames(styles.lineAgent, styles.unassigned)}
+			title={label}
+			aria-label={`${t("lyricLineView.agent", "演唱者")}: ${label}`}
+		>
+			<span className={styles.lineAgentText}>{label}</span>
+		</span>
+	);
 });
 
 const LyricLineScroller = ({
@@ -291,7 +369,6 @@ export const LyricLineView: FC<{
 	const words = useAtomValue(wordsAtom);
 	const lineSelected = useAtomValue(lineSelectedAtom);
 	const editLyricLines = useSetImmerAtom(lyricLinesAtom);
-	const lyricLines = useAtomValue(lyricLinesAtom);
 	const visualizeTimestampUpdate = useAtomValue(visualizeTimestampUpdateAtom);
 	const showTimestamps = useAtomValue(showTimestampsAtom);
 	const showEndTimeAsDuration = useAtomValue(showEndTimeAsDurationAtom);
@@ -308,6 +385,51 @@ export const LyricLineView: FC<{
 		[lineIndex],
 	);
 	const displayNumber = useAtomValue(displayNumberAtom);
+
+	const nextLineStartTimeAtom = useMemo(
+		() =>
+			atom((get) => {
+				const nextLine = get(lyricLinesAtom).lyricLines[lineIndex + 1];
+				return nextLine ? nextLine.startTime : null;
+			}),
+		[lineIndex],
+	);
+	const nextLineStartTime = useAtomValue(nextLineStartTimeAtom);
+
+	const agentMarkerAtom = useMemo(
+		() =>
+			atom((get) => {
+				const currentLine = get(lineAtom);
+				const explicitAgent = normalizeAgentId(currentLine.agent);
+				if (explicitAgent) return `e:${explicitAgent}`;
+				const lines = get(lyricLinesAtom).lyricLines;
+				let lookForLead = currentLine.isBG;
+				for (let i = lineIndex; i >= 0; i--) {
+					const owner = lines[i];
+					if (owner.isBG) continue;
+					if (lookForLead && owner.agent) return "i:" + owner.agent;
+					lookForLead = false;
+					if (owner.songPart !== undefined || owner.apple?.sectionAgent)
+						return owner.apple?.sectionAgent
+							? "i:" + owner.apple.sectionAgent
+							: "";
+				}
+				return "";
+			}),
+		[lineAtom, lineIndex],
+	);
+	const agentMarker = useAtomValue(agentMarkerAtom);
+
+	const songPartStartAtom = useMemo(
+		() =>
+			atom((get) => {
+				const currentLine = get(lineAtom);
+				if (currentLine.isBG) return "";
+				return currentLine.songPart?.trim() ?? "";
+			}),
+		[lineAtom],
+	);
+	const songPartStart = useAtomValue(songPartStartAtom);
 
 	const hasError = useMemo(() => {
 		if (line.startTime > line.endTime) {
@@ -395,8 +517,7 @@ export const LyricLineView: FC<{
 
 	useEffect(() => {
 		if (!endTimeLinked) return;
-		const nextLine = lyricLines.lyricLines[lineIndex + 1];
-		if (!nextLine) {
+		if (nextLineStartTime === null) {
 			editLyricLines((state) => {
 				const targetLine = state.lyricLines[lineIndex];
 				if (!targetLine) return;
@@ -404,13 +525,19 @@ export const LyricLineView: FC<{
 			});
 			return;
 		}
-		if (nextLine.startTime === line.endTime) return;
+		if (nextLineStartTime === line.endTime) return;
 		editLyricLines((state) => {
 			const targetLine = state.lyricLines[lineIndex + 1];
 			if (!targetLine) return;
 			targetLine.startTime = line.endTime;
 		});
-	}, [endTimeLinked, editLyricLines, line.endTime, lineIndex, lyricLines]);
+	}, [
+		endTimeLinked,
+		editLyricLines,
+		line.endTime,
+		lineIndex,
+		nextLineStartTime,
+	]);
 	useEffect(() => {
 		const linked = Boolean(line.endTimeLink);
 		if (linked === endTimeLinked) return;
@@ -479,7 +606,7 @@ export const LyricLineView: FC<{
 				});
 				return;
 			}
-			const nextLine = lyricLines.lyricLines[lineIndex + 1];
+			const nextLine = store.get(lyricLinesAtom).lyricLines[lineIndex + 1];
 			if (!nextLine) return;
 			originalEndTimeRef.current = line.endTime;
 			originalNextStartTimeRef.current = nextLine?.startTime ?? null;
@@ -504,7 +631,7 @@ export const LyricLineView: FC<{
 			});
 			setEndTimeLinked(true);
 		},
-		[editLyricLines, endTimeLinked, line.endTime, lineIndex, lyricLines],
+		[editLyricLines, endTimeLinked, line.endTime, lineIndex, store],
 	);
 
 	return (
@@ -514,6 +641,17 @@ export const LyricLineView: FC<{
 				wordsContainer={wordsContainerRef.current}
 				editingRomanWordIndex={editingRomanWordIndex}
 			/>
+			{toolMode !== ToolMode.Preview && songPartStart && (
+				<div
+					className={styles.songPartMarker}
+					title={t("lyricLineView.songPartHint", "Song Part 段落起点")}
+				>
+					<span className={styles.songPartLabel}>
+						{t("lyricLineView.songPart", "段落")}
+					</span>
+					<span className={styles.songPartText}>{songPartStart}</span>
+				</div>
+			)}
 			{enableInsert && (
 				<Button
 					mx="2"
@@ -578,6 +716,9 @@ export const LyricLineView: FC<{
 								>
 									{displayNumber}
 								</Text>
+								{toolMode !== ToolMode.Preview && (
+									<LineAgentBadge marker={agentMarker} />
+								)}
 								{line.isBG && <VideoBackgroundEffectFilled color="#4466FF" />}
 								{line.isDuet && <TextAlignRightFilled color="#44AA33" />}
 							</Flex>

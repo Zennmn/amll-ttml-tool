@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { boundedRequest } from "$/modules/online-lyrics/requests";
 import type { TTMLMetadata } from "$/types/ttml";
+import { splitCastCredits, splitCreditNames } from "./credit-names";
 
 export const APPLE_MUSIC_IMPORT_FIELDS = [
 	"musicName",
@@ -29,6 +30,7 @@ export interface AppleMusicMetadataPreview extends AppleMusicSongLink {
 	durationMs?: number;
 	retrievalMode?: AppleMusicMetadataMode;
 	enhancementUnavailable?: boolean;
+	unsplitComposerCredit?: string;
 }
 
 export type AppleMusicMetadataErrorCode =
@@ -107,17 +109,27 @@ function record(value: unknown): value is Record<string, unknown> {
 const nonempty = (value: unknown) =>
 	typeof value === "string" ? value.trim() : "";
 
-function splitAppleMusicComposers(composer: string): string[] {
+function catalogCreditNames(
+	song: Record<string, unknown>,
+	key: "artists" | "composers",
+): string[] {
+	const relationship = record(song.relationships)
+		? song.relationships[key]
+		: null;
+	if (
+		!record(relationship) ||
+		relationship.next ||
+		!Array.isArray(relationship.data)
+	) {
+		return [];
+	}
 	const names: string[] = [];
-	for (const part of composer.split(/[,，、;；]|\s+(?:&|and)\s+/i)) {
-		const name = part.trim();
-		if (!name) continue;
-		// Keep name suffixes with the preceding person (e.g. Harry Connick, Jr.).
-		if (names.length && /^(?:Jr\.?|Sr\.?|II|III|IV)$/i.test(name)) {
-			names[names.length - 1] += `, ${name}`;
-		} else {
-			names.push(name);
-		}
+	for (const item of relationship.data) {
+		if (!record(item) || item.type !== key || !record(item.attributes))
+			return [];
+		const name = nonempty(item.attributes.name);
+		if (!name) return [];
+		names.push(...(key === "artists" ? splitCastCredits(name) : [name]));
 	}
 	return [...new Set(names)];
 }
@@ -146,9 +158,7 @@ export function parseAppleMusicLookupResponse(
 	}
 	const metadata: TTMLMetadata[] = [
 		{ key: "musicName", value: [nonempty(track.trackName)] },
-		// The lookup API supplies an artist display name, not a structured list.
-		// Splitting punctuation would corrupt names such as Earth, Wind & Fire.
-		{ key: "artists", value: [nonempty(track.artistName)] },
+		{ key: "artists", value: splitCastCredits(nonempty(track.artistName)) },
 	];
 	const album = nonempty(track.collectionName);
 	if (album) metadata.push({ key: "album", value: [album] });
@@ -354,18 +364,26 @@ export function parseAppleMusicCatalogResponse(
 	const song = data.data.find(
 		(item) => record(item) && item.type === "songs" && item.id === link.songId,
 	);
-	const attributes =
-		record(song) && record(song.attributes) ? song.attributes : null;
 	if (
-		!attributes ||
-		!nonempty(attributes.name) ||
-		!nonempty(attributes.artistName)
+		!record(song) ||
+		!record(song.attributes) ||
+		!nonempty(song.attributes.name)
 	) {
 		throw new AppleMusicMetadataError("invalidResponse");
 	}
+	const attributes = song.attributes;
+	const artist = nonempty(attributes.artistName);
+	const displayArtists = artist ? splitCastCredits(artist) : [];
+	const catalogArtists = catalogCreditNames(song, "artists");
+	// A cast display credit can include actor names not present on artist pages.
+	const artists =
+		displayArtists.length > 1 || (artist && catalogArtists.length <= 1)
+			? displayArtists
+			: catalogArtists;
+	if (!artists.length) throw new AppleMusicMetadataError("invalidResponse");
 	const metadata: TTMLMetadata[] = [
 		{ key: "musicName", value: [nonempty(attributes.name)] },
-		{ key: "artists", value: [nonempty(attributes.artistName)] },
+		{ key: "artists", value: artists },
 	];
 	const album = nonempty(attributes.albumName);
 	if (album) metadata.push({ key: "album", value: [album] });
@@ -373,13 +391,15 @@ export function parseAppleMusicCatalogResponse(
 	const isrc = nonempty(attributes.isrc).replace(/-/g, "").toUpperCase();
 	if (/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(isrc))
 		metadata.push({ key: "isrc", value: [isrc] });
-	// Apple supplies composers as a display list; each person needs a metadata value.
 	const composer = nonempty(attributes.composerName);
-	if (composer && composer.length <= 4096) {
-		const songwriters = splitAppleMusicComposers(composer);
-		if (songwriters.length)
-			metadata.push({ key: "songwriter", value: songwriters });
-	}
+	const catalogComposers = catalogCreditNames(song, "composers");
+	const songwriters = catalogComposers.length
+		? catalogComposers
+		: composer.length <= 4096
+			? splitCreditNames(composer)
+			: [];
+	if (songwriters.length)
+		metadata.push({ key: "songwriter", value: songwriters });
 	const artwork = record(attributes.artwork)
 		? nonempty(attributes.artwork.url)
 		: "";
@@ -389,6 +409,8 @@ export function parseAppleMusicCatalogResponse(
 		metadata,
 		sourceUrl: `https://music.apple.com/${link.storefront}/song/${link.songId}`,
 		retrievalMode: "enhanced",
+		unsplitComposerCredit:
+			!catalogComposers.length && songwriters.length > 1 ? composer : undefined,
 		artworkUrl: /^https:\/\/[^/]+\.mzstatic\.com\//i.test(artwork)
 			? artwork.replaceAll("{w}", "300").replaceAll("{h}", "300")
 			: undefined,

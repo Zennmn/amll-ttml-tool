@@ -1,7 +1,6 @@
-import { isPunctuationOnly } from "$/modules/segmentation/utils/Transliteration/TransliterationUtils";
+import { importApple } from "./apple-import";
+import { exportApple } from "./apple-export";
 import {
-	TranslationOutputMode,
-	translationOutputModeAtom,
 	ttmlLanguageAtom,
 	ttmlTimingModeAtom,
 } from "$/modules/settings/states";
@@ -12,6 +11,7 @@ import type {
 	TTMLLyric as AppTTMLLyric,
 	TTMLMetadata as AppTTMLMetadata,
 } from "$/types/ttml";
+import { exportAmStructure, hasAmStructure } from "./am-structure";
 import { normalizeTtmlExport } from "./export-format";
 import {
 	resolveAmllOriginalLanguage,
@@ -29,27 +29,16 @@ import type {
 	TtmlToAmllOptions,
 } from "./types";
 import {
-	amllToTtml as rawAmllToTtml,
 	amllToTtmlResult as rawAmllToTtmlResult,
 	generateTtml as rawGenerateTtml,
 	parseTtml as rawParseTtml,
 	ttmlResultToAmll as rawTtmlResultToAmll,
-	ttmlToAmll as rawTtmlToAmll,
 } from "./wasm/ttml_processor_wasm";
 
 //#region 类型定义
 export type Result<T> =
 	| { success: true; data: T }
 	| { success: false; error: JsError };
-
-/** 计时模式由当前歌词重新判断；原文语言需要保留供导出使用。 */
-const IGNORED_METADATA_KEYS = new Set(["timingMode"]);
-
-/** 导入时需要重命名的元数据键 */
-const RENAMED_METADATA_KEYS: Record<string, string> = {
-	songwriters: "songwriter",
-	title: "musicName",
-};
 
 /** 导出时需要重命名的元数据键 */
 const EXPORT_RENAMED_METADATA_KEYS: Record<string, string> = {
@@ -58,19 +47,11 @@ const EXPORT_RENAMED_METADATA_KEYS: Record<string, string> = {
 //#endregion
 
 //#region 生成器配置
-/**
- * 根据首选项中的翻译输出方式，生成默认的 TTML 生成器配置
- *
- * - {@link TranslationOutputMode.AppleMusic}：逐行翻译/音译写入 `<iTunesMetadata>`
- * - {@link TranslationOutputMode.Amll}：逐行翻译/音译写入为内嵌的
- *   `x-translation` / `x-roman`
- */
 export function getDefaultGeneratorConfig(): Partial<GeneratorConfig> {
 	const timingMode = globalStore.get(ttmlTimingModeAtom);
 	return {
-		useAppleFormatRules:
-			globalStore.get(translationOutputModeAtom) ===
-			TranslationOutputMode.AppleMusic,
+		useAppleFormatRules: true,
+		untimed: timingMode === "none",
 		lineTiming:
 			timingMode === "line" ? true : timingMode === "word" ? false : undefined,
 		language: globalStore.get(ttmlLanguageAtom),
@@ -85,7 +66,11 @@ export function getDefaultGeneratorConfig(): Partial<GeneratorConfig> {
 function withDefaultGeneratorConfig(
 	config?: Partial<GeneratorConfig>,
 ): Partial<GeneratorConfig> {
-	return { ...getDefaultGeneratorConfig(), ...config };
+	return {
+		...getDefaultGeneratorConfig(),
+		...config,
+		useAppleFormatRules: true,
+	};
 }
 //#endregion
 
@@ -129,7 +114,7 @@ export function generateTTML(
 
 //#region AMLL 转换相关
 /**
- * 便捷方法，将 TTML 字符串转换并降级为 AMLL 所使用的较简单的结构
+ * 导入 Apple Music 或旧版 AMLL 文件，保留完整轨道供编辑与导出。
  * @param ttmlContent 原始 TTML 文本
  * @param options 提取时的语言首选项
  * @returns Result 包含 AmllLyricResult
@@ -138,50 +123,14 @@ export function ttmlToAmll(
 	ttmlContent: string,
 	options?: Partial<TtmlToAmllOptions>,
 ): Result<AmllLyricResult> {
-	const result = rawTtmlToAmll(ttmlContent, options) as Result<AmllLyricResult>;
-	if (!result.success) return result;
-
-	const processedLyricLines = result.data.lyricLines.map((line) => {
-		const newWords: AmllLyricWord[] = [];
-
-		for (const word of line.words) {
-			const trailingSpaceMatch = word.word.match(/(\s+)$/);
-
-			if (trailingSpaceMatch && word.word !== trailingSpaceMatch[0]) {
-				const spaces = trailingSpaceMatch[0];
-				const pureWord = word.word.slice(0, -spaces.length);
-
-				newWords.push({ ...word, word: pureWord });
-
-				newWords.push({
-					startTime: 0,
-					endTime: 0,
-					word: spaces,
-				});
-			} else {
-				newWords.push(word);
-			}
-		}
-
+	try {
+		return { success: true, data: importApple(ttmlContent, options) };
+	} catch (error) {
 		return {
-			...line,
-			words: newWords,
+			success: false,
+			error: { kind: "ParseError", message: String(error) },
 		};
-	});
-
-	return {
-		success: true,
-		data: {
-			...result.data,
-			lyricLines: processedLyricLines,
-			metadata: result.data.metadata
-				.filter((meta) => !IGNORED_METADATA_KEYS.has(meta.key))
-				.map((meta) => ({
-					...meta,
-					key: RENAMED_METADATA_KEYS[meta.key] ?? meta.key,
-				})),
-		},
-	};
+	}
 }
 
 /**
@@ -190,11 +139,6 @@ export function ttmlToAmll(
  * 会丢弃 `id`、`romanWarning` 等编辑器专用字段
  */
 function normalizeExportWord(word: AppLyricWord): AmllLyricWord {
-	const validRuby = word.ruby?.filter((rubyWord) => {
-		const text = rubyWord.word.trim();
-		return text.length > 0 && !isPunctuationOnly(text);
-	});
-
 	return {
 		startTime: word.startTime,
 		endTime: word.endTime,
@@ -202,7 +146,9 @@ function normalizeExportWord(word: AppLyricWord): AmllLyricWord {
 		romanWord: word.romanWord,
 		obscene: word.obscene,
 		emptyBeat: word.emptyBeat,
-		ruby: validRuby?.length ? validRuby : undefined,
+		ruby: word.ruby,
+		attrs: word.attrs,
+		agent: word.agent,
 	};
 }
 
@@ -220,6 +166,9 @@ function normalizeExportLine(line: AppLyricLine): AmllLyricLine {
 		isDuet: line.isDuet,
 		startTime: line.startTime,
 		endTime: line.endTime,
+		agent: line.agent,
+		apple: line.apple,
+		songPart: line.songPart,
 	};
 }
 
@@ -244,6 +193,8 @@ export function ttmlLyricToAmllResult(
 	return {
 		lyricLines: ttmlLyric.lyricLines.map(normalizeExportLine),
 		metadata: normalizeExportMetadata(ttmlLyric.metadata),
+		agents: ttmlLyric.agents,
+		apple: ttmlLyric.apple,
 	};
 }
 
@@ -299,7 +250,7 @@ export function isLineTimingLyrics(
 /**
  * 便捷方法，将 AMLL 格式的歌词和元数据生成为 TTML 字符串
  *
- * 会对文本进行规范化，例如清理空格、移除背景人声括号等
+ * 保留编辑器中非当前语言的轨道、原始行标识和独立音节时间。
  * @param amllResult AMLL 结构体数据
  * @param options 语言配置
  * @param config TTML 生成器配置
@@ -310,23 +261,46 @@ export function amllToTTML(
 	options?: Partial<AmllToTtmlOptions>,
 	config?: Partial<GeneratorConfig>,
 ): Result<string> {
-	const processedAmllResult = postProcessLyricLines(amllResult);
-	const { language, ...generatorConfig } = withDefaultGeneratorConfig(config);
-	const lineTiming =
-		generatorConfig.lineTiming ?? isLineTimingLyrics(amllResult);
-	const generated = rawAmllToTtml(processedAmllResult, options, {
-		...generatorConfig,
-		lineTiming,
-	}) as Result<string>;
-	if (!generated.success) return generated;
-	return {
-		success: true,
-		data: normalizeTtmlExport(generated.data, {
-			lineTiming,
-			language: resolveAmllOriginalLanguage(language, amllResult),
-			amllDuetAgent: true,
-		}),
-	};
+	const cfg = withDefaultGeneratorConfig(config);
+	const source = amllResult.apple?.timing;
+	// Promote a previously static or line-timed import once the user adds finer timing.
+	const wordTimed =
+		source !== "Word" &&
+		amllResult.lyricLines.some((l) =>
+			l.words.some(
+				(w) =>
+					w.word.trim() &&
+					(w.startTime || w.endTime) &&
+					(w.startTime !== l.startTime || w.endTime !== l.endTime) &&
+					l.words.filter((w) => w.word.trim()).length > 1,
+			),
+		);
+	const automatic = wordTimed
+		? "Word"
+		: source === "None" &&
+				amllResult.lyricLines.some((l) => l.startTime || l.endTime)
+			? "Line"
+			: source;
+
+	const mode = cfg.untimed
+		? "None"
+		: cfg.lineTiming !== undefined
+			? cfg.lineTiming
+				? "Line"
+				: "Word"
+			: (automatic ?? (isLineTimingLyrics(amllResult) ? "Line" : "Word"));
+	try {
+		const language = resolveAmllOriginalLanguage(cfg.language, amllResult);
+		return {
+			success: true,
+			data: exportApple(amllResult, mode, language, options),
+		};
+	} catch (error) {
+		return {
+			success: false,
+			error: { kind: "ConversionError", message: String(error) },
+		};
+	}
 }
 
 /**
@@ -345,7 +319,7 @@ export function ttmlResultToAmll(
 /**
  * 工具方法，将 AMLL 格式的歌词和元数据转换为 TTMLResult 结构
  *
- * 会对文本进行规范化，例如清理空格、移除背景人声括号等
+ * 保留编辑器中非当前语言的轨道、原始行标识和独立音节时间。
  * @param amllResult AMLL 结构体数据
  * @param options 语言配置
  * @returns Result 包含 TTMLResult
@@ -355,9 +329,47 @@ export function amllToTTMLResult(
 	options?: Partial<AmllToTtmlOptions>,
 ): Result<TTMLResult> {
 	const processedAmllResult = postProcessLyricLines(amllResult);
-	return rawAmllToTtmlResult(
+	const result = rawAmllToTtmlResult(
 		processedAmllResult,
 		options,
 	) as Result<TTMLResult>;
+	if (
+		result.success &&
+		hasAmStructure(amllResult) &&
+		!exportAmStructure(result.data, amllResult)
+	) {
+		return {
+			success: false,
+			error: {
+				kind: "ConversionError",
+				message: "Cannot match song parts and singers to exported lyric lines.",
+			},
+		};
+	}
+	return result;
+}
+
+/** Keep the preview's two-sided alignment in step with explicit TTML agents. */
+export function refreshAgentDuetStates(lyric: AppTTMLLyric): void {
+	if (
+		!lyric.lyricLines.some((line) => !line.isBG && line.agent !== undefined)
+	) {
+		return;
+	}
+	const result = amllToTTMLResult(ttmlLyricToAmllResult(lyric));
+	if (!result.success) return;
+	const converted = ttmlResultToAmll(result.data);
+	if (!converted.success) return;
+	const primary = converted.data.lyricLines.filter((line) => !line.isBG);
+	let index = 0;
+	let assignedDuet: boolean | undefined;
+	for (const line of lyric.lyricLines) {
+		if (!line.isBG) {
+			const convertedLine = primary[index++];
+			assignedDuet =
+				line.agent !== undefined ? convertedLine?.isDuet : undefined;
+		}
+		if (assignedDuet !== undefined) line.isDuet = assignedDuet;
+	}
 }
 //#endregion

@@ -14,8 +14,8 @@ import { TtmlLanguageDialog } from "$/modules/project/modals/TtmlLanguageDialog.
 import { AdvancedSegmentationDialog } from "$/modules/segmentation/components/AdvancedSegmentation.tsx";
 import { SplitWordDialog } from "$/modules/segmentation/components/split-word.tsx";
 import { SettingsDialog } from "$/modules/settings/modals/index.tsx";
+import { AuxiliaryRemovalDialog } from "$/modules/ttml-cleanup/AuxiliaryRemovalDialog.tsx";
 import { TimelineFormatDialog } from "$/modules/ttml-cleanup/TimelineFormatDialog.tsx";
-import { TranslationRemovalDialog } from "$/modules/ttml-cleanup/TranslationRemovalDialog.tsx";
 import { TtmlCleanupDialog } from "$/modules/ttml-cleanup/TtmlCleanupDialog.tsx";
 import { ConfirmationDialog } from "./confirmation.tsx";
 import { TtmlErrorDialog } from "./TtmlErrorDialog.tsx";
@@ -41,7 +41,7 @@ export const Dialogs = () => {
 			<ShortSyllableMergeDialog />
 			<TtmlCleanupDialog />
 			<TimelineFormatDialog />
-			<TranslationRemovalDialog />
+			<AuxiliaryRemovalDialog />
 			<DistributeRomanizationDialog />
 			<TtmlErrorDialog />
 		</>

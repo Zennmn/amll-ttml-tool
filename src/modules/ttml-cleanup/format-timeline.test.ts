@@ -159,6 +159,19 @@ test("background translations can merge within their own parent without moving i
 	assert.equal(result.translationGroups[0].isBG, true);
 });
 
+test("same-time translations are grouped by assigned singer, not just alignment", () => {
+	const input = document([
+		line("alice", 1000, "甲", { agent: "v1" }),
+		line("bob", 1000, "乙", { agent: "v3" }),
+		line("alice-second", 1000, "又是甲", { agent: "v1", isDuet: true }),
+	]);
+	const result = formatTimeline(input, { mergeTranslations: true });
+	assert.deepEqual(
+		result.lyric.lyricLines.map((item) => item.translatedLyric),
+		["甲 / 又是甲", "乙", ""],
+	);
+});
+
 test("translation-only rows attach to the first original without promoting original text into a translation", () => {
 	const input = document([
 		line("translation-only", 1000, "已有翻译", { words: [] }),

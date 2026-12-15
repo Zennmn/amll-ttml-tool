@@ -22,7 +22,9 @@ export const syllableSmoothingDialogAtom = atom(false);
 export const shortSyllableMergeDialogAtom = atom(false);
 export const ttmlCleanupDialogAtom = atom(false);
 export const timelineFormatDialogAtom = atom(false);
-export const translationRemovalDialogAtom = atom(false);
+export const auxiliaryRemovalDialogAtom = atom<
+	"translation" | "romanization" | null
+>(null);
 export const ttmlLanguageDialogAtom = atom(false);
 export const distributeRomanizationDialogAtom = atom(false);
 export const confirmDialogAtom = atom<{
