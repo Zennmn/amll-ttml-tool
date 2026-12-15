@@ -84,6 +84,19 @@ export function addTrack(am: AppleDocument, kind: Kind, language: string) {
 	return track;
 }
 // The editor projects one track of each kind. Untouched entries retain their own timing and markup.
+// Apple pronunciation tracks can have their own segmentation and timing.
+function alignedReadings(line: AmllLyricLine, entry?: Entry) {
+	const words = entry?.words;
+	if (!words?.length || words.length !== line.words.length) return;
+	if (
+		words.every(
+			(w, i) =>
+				w.startTime === line.words[i].startTime &&
+				w.endTime === line.words[i].endTime,
+		)
+	)
+		return words;
+}
 export function readEntry(
 	line: AmllLyricLine,
 	track: AppleTrack,
@@ -93,16 +106,28 @@ export function readEntry(
 	if (!active) return stored;
 	const roman = track.kind === "transliteration";
 	const text = roman ? line.romanLyric : line.translatedLyric;
+	const aligned = roman ? alignedReadings(line, stored) : undefined;
+	// Reuse the original XML until a reading changes. Gaps belong outside spans.
+	if (
+		aligned &&
+		(!text || text === stored?.text) &&
+		aligned.every((w, i) => w.text === line.words[i].romanWord)
+	)
+		return stored;
 	const words = roman
 		? line.words
-				.filter((w) => w.romanWord?.trim())
-				.map((w) => ({
+				.map((w, i) => ({
 					id: "id" in w ? String(w.id) : undefined,
+					...aligned?.[i],
 					text: w.romanWord || "",
 					startTime: w.startTime,
 					endTime: w.endTime,
 				}))
+				.filter((w) => w.text.trim())
 		: [];
+	// Independently timed tracks have no editable word projection to clear.
+	if (roman && stored?.words?.length && !aligned && !text && !words.length)
+		return stored;
 	if (text === (stored?.text ?? "") && !words.length) return stored;
 	if (words.length && (!stored || !text || text === stored.text))
 		return {
@@ -148,8 +173,10 @@ export function readEntry(
 export function showEntry(line: AmllLyricLine, kind: Kind, entry?: Entry) {
 	if (kind === "translation") line.translatedLyric = entry?.text ?? "";
 	else {
-		line.romanLyric = entry?.text ?? "";
-		for (const word of line.words) word.romanWord = "";
+		line.romanLyric = entry?.words?.length ? "" : (entry?.text ?? "");
+		const aligned = alignedReadings(line, entry);
+		for (const [i, word] of line.words.entries())
+			word.romanWord = aligned?.[i].text ?? "";
 	}
 }
 export function storeEntry(line: AmllLyricLine, id: string, entry?: Entry) {

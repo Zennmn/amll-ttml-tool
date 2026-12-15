@@ -177,6 +177,38 @@ test("old project without source XML exports native titles, artist roles, auxili
 	);
 });
 
+test("only exactly aligned pronunciation tracks populate editor words", () => {
+	const doc = importApple(
+		fixture(
+			`<iTunesMetadata xmlns="${AM}"><transliterations>
+				<transliteration xml:lang="ja-Latn"><text for="L1"><span begin="1" end="2">me</span> <span begin="2" end="3">o</span></text></transliteration>
+				<transliteration xml:lang="ja"><text for="L1"><span begin="1" end="2">め</span><span begin="2" end="3.1">を</span></text></transliteration>
+			</transliterations></iTunesMetadata>`,
+			'<p itunes:key="L1" begin="1" end="3"><span begin="1" end="2">目</span><span begin="2" end="3">を</span></p>',
+		),
+	);
+	const line = doc.lyricLines[0];
+	const readings = () => line.words.map((w) => w.romanWord);
+	assert.ok(doc.apple);
+	const [latin, kana] = doc.apple.tracks;
+	assert.deepEqual(readings(), ["me", "o"]);
+	assert.equal(line.romanLyric, "");
+	line.words[1].romanWord = "wo";
+	switchTrack(doc, kana);
+	assert.deepEqual(readings(), ["", ""]);
+	assert.equal(line.romanLyric, "");
+	assert.equal(line.apple?.entries?.[kana.id].text, "めを");
+	switchTrack(doc, latin);
+	assert.deepEqual(readings(), ["me", "wo"]);
+	const reopened = importApple(exportApple(doc, "Word", "ja")).lyricLines[0];
+	assert.equal(reopened.romanLyric, "");
+	assert.equal(reopened.apple?.entries?.[latin.id].text, "me wo");
+	assert.deepEqual(
+		reopened.words.map((w) => w.romanWord),
+		["me", "wo"],
+	);
+});
+
 test("editing a pronunciation preserves the untimed gap and other syllables", () => {
 	const doc = importApple(
 		native.replace('</span><span begin="1.450"', '</span> <span begin="1.450"'),
